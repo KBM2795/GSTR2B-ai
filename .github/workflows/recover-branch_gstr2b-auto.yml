@@ -28,6 +28,10 @@ jobs:
           npm install --legacy-peer-deps
           npm run build --if-present
           npm run test --if-present
+        env:
+          MONGODB_URI: mongodb://localhost:27017/build-dummy
+          JWT_SECRET: build-dummy-secret
+          NEXTAUTH_SECRET: build-dummy-nextauth
 
       - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4
