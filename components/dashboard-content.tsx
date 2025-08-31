@@ -12,6 +12,8 @@ import { ExcelManager } from "@/components/excel-manager"
 import { excelManager } from '@/lib/excel-manager'
 import { saveProcessedFilesWithProgress } from '@/lib/file-storage'
 import { checkProcessStatus, resumeProcessMonitoring } from '@/lib/process-status'
+import { setGlobalProcessRunning } from '@/components/dashboard-layout'
+import { useToast } from '@/components/ui/toast'
 
 interface DashboardContentProps {
   config: { excelPath: string; storagePath: string; webhookUrl: string }
@@ -24,6 +26,7 @@ interface ExcelFile {
 }
 
 export function DashboardContent({ config }: DashboardContentProps) {
+  const { toast } = useToast()
   const [financialYear, setFinancialYear] = useState("")
   const [returnPeriod, setReturnPeriod] = useState("")
   const [clientFolder, setClientFolder] = useState("")
@@ -48,6 +51,44 @@ export function DashboardContent({ config }: DashboardContentProps) {
     fileName: string
   } | null>(null)
   const [isRecoveringProcess, setIsRecoveringProcess] = useState(false)
+
+  // Helper function to update both local and global processing state
+  const updateProcessingState = (processing: boolean) => {
+    setIsProcessing(processing)
+    setGlobalProcessRunning(processing)
+  }
+
+  // Initialize global state on mount and check process status
+  useEffect(() => {
+    // Set initial global state based on local state
+    setGlobalProcessRunning(isProcessing)
+
+    // Also check server-side process status on mount
+    const checkServerProcessStatus = async () => {
+      try {
+        const response = await fetch('/api/process-gstr2b/status')
+        if (response.ok) {
+          const status = await response.json()
+          if (status.isRunning && !isProcessing) {
+            console.log('Server reports process is running, updating local state')
+            updateProcessingState(true)
+            
+            // Show toast notification
+            toast({
+              type: 'info',
+              title: 'Process Detected',
+              description: 'A GSTR-2B process is currently running.',
+              duration: 5000
+            })
+          }
+        }
+      } catch (error) {
+        console.error('Failed to check server process status:', error)
+      }
+    }
+
+    checkServerProcessStatus()
+  }, [isProcessing])
 
   useEffect(() => {
     let mounted = true
@@ -84,7 +125,15 @@ export function DashboardContent({ config }: DashboardContentProps) {
         if (status?.isRunning) {
           // Process is running, resume monitoring
           console.log('Detected ongoing process, resuming monitoring...')
-          setIsProcessing(true)
+          updateProcessingState(true)
+          
+          // Show toast notification
+          toast({
+            type: 'warning',
+            title: 'Process Resumed',
+            description: 'A GSTR-2B process was detected running and has been resumed.',
+            duration: 7000
+          })
           
           cleanupPoller = await resumeProcessMonitoring(
             (updatedStatus) => {
@@ -131,7 +180,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
 
   // Handle process completion (from normal flow or recovery)
   const handleProcessCompletion = async (result: any) => {
-    setIsProcessing(false)
+    updateProcessingState(false)
     
     // Save processed files to storage
     if (result.files && result.files.length > 0) {
@@ -184,7 +233,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
       return
     }
 
-    setIsProcessing(true)
+    updateProcessingState(true)
     setProcessingResult(null)
 
     // Read file client-side via excelManager and send parsed rows to backend
@@ -227,7 +276,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
         message: error instanceof Error ? error.message : 'Network error: Failed to process GSTR-2B batch'
       })
     } finally {
-      setIsProcessing(false)
+      updateProcessingState(false)
       setIsLoading(false)
     }
   }
@@ -247,7 +296,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
       })
     } finally {
       setIsStopping(false)
-      setIsProcessing(false)
+      updateProcessingState(false)
     }
   }
 
@@ -419,7 +468,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
           <div className="flex gap-2">
             <Button
               onClick={handleProcessGSTR2B}
-              className="w-full font-medium"
+              className="flex-1 font-medium"
               size="lg"
               disabled={!financialYear || !returnPeriod || isProcessing}
             >
@@ -435,18 +484,21 @@ export function DashboardContent({ config }: DashboardContentProps) {
                 </>
               )}
             </Button>
-            <Button
-              variant="destructive"
-              onClick={handleStopProcess}
-              className="font-medium"
-              size="lg"
-              disabled={isStopping || !isProcessing}
-            >
-              {isStopping ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : null}
-              Stop
-            </Button>
+            {isProcessing && (
+              <Button
+                variant="destructive"
+                onClick={handleStopProcess}
+                className="font-medium px-4 min-w-[80px]"
+                size="lg"
+                disabled={isStopping}
+              >
+                {isStopping ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  "Stop"
+                )}
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>

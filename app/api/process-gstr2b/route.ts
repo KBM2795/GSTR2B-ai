@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { verifyToken } from '@/lib/auth'
 import dbConnect from '@/lib/mongodb'
 import AppConfig from '@/lib/models/AppConfig'
-import { setProcessStopFlag, shouldStopProcessing, setCurrentProcessInfo, getCurrentProcessInfo, storeProcessResults } from './process-state'
+import { setProcessStopFlag, shouldStopProcessing, setCurrentProcessInfo, getCurrentProcessInfo, storeProcessResults, initializeStopFlagIfNeeded, updateProcessInfo } from './process-state'
 import { excelManager } from '@/lib/excel-manager'
 
 // Force Node.js runtime to avoid fetch errors in Electron/production
@@ -30,27 +30,11 @@ function getMonthName(month: string) {
 }
 
 // Helper function to get saved webhook URL
-async function getWebhookUrl(): Promise<string> {
-  try {
-    // Try to get from save-location API
-    const response = await fetch('http://localhost:3000/api/save-location')
-    if (response.ok) {
-      const data = await response.json()
-      const webhookLocation = data.locations.find((loc: any) => loc.type === 'webhook')
-      if (webhookLocation?.path) {
-        return webhookLocation.path
-      }
-    }
-  } catch (error) {
-    console.log('Failed to get webhook URL from API, using default')
-  }
-  
-  // Default webhook URL if not found
-  return 'https://n8nautonerve-fjdudrhtahe3bje7.southeastasia-01.azurewebsites.net/webhook-test/gstr2b-email'
-}
+
+
 
 // Helper function to save logs to file
-function saveLogToFile(logEntry: any) {
+function saveLogToFile(logEntry: any, userId?: string) {
   try {
     // Get current date in local timezone for consistent date handling
     const now = new Date()
@@ -70,23 +54,44 @@ function saveLogToFile(logEntry: any) {
       timestamp: logEntry.timestamp || timestamp,
       id: logEntry.id || Date.now().toString() + Math.random().toString(36).substr(2, 9),
       date: dateString, // Add explicit date field for filtering
-      local_date: dateString // Also add local_date for clarity
+      local_date: dateString, // Also add local_date for clarity
+      userId: userId || 'unknown' // Add user ID for filtering
     }
 
-    // Create logs directory if it doesn't exist
-    const logDir = path.join(process.cwd(), 'logs')
-    if (!fs.existsSync(logDir)) {
-      fs.mkdirSync(logDir, { recursive: true })
-    }
-
-    // Create log file using the local date format
-    const logFile = path.join(logDir, `webhook-responses-${dateString}.log`)
+    // Create user-specific logs directory structure
+    const baseLogDir = path.join(process.cwd(), 'logs')
+    const userLogDir = userId ? path.join(baseLogDir, 'users', userId, 'webhook') : path.join(baseLogDir, 'webhook')
     
-    // Append log entry to file
-    const logLine = JSON.stringify(logWithMetadata) + '\n'
-    fs.appendFileSync(logFile, logLine)
+    if (!fs.existsSync(userLogDir)) {
+      fs.mkdirSync(userLogDir, { recursive: true })
+    }
+
+    // Create log file using the local date format in user-specific directory
+    const logFile = path.join(userLogDir, `webhook-${dateString}.json`)
+    
+    // Read existing logs or create empty array
+    let logs = []
+    try {
+      if (fs.existsSync(logFile)) {
+        const existingData = fs.readFileSync(logFile, 'utf8')
+        logs = JSON.parse(existingData)
+        if (!Array.isArray(logs)) {
+          logs = []
+        }
+      }
+    } catch (parseError) {
+      console.warn('Failed to parse existing log file, starting fresh:', parseError)
+      logs = []
+    }
+    
+    // Add new log entry
+    logs.push(logWithMetadata)
+    
+    // Write updated logs back to file
+    fs.writeFileSync(logFile, JSON.stringify(logs, null, 2))
     
     console.log('Log saved to file:', logFile)
+    console.log('Log entry saved for user:', userId || 'unknown')
     console.log('Log entry saved for local date:', dateString)
     console.log('Log entry:', JSON.stringify(logWithMetadata, null, 2))
     return true
@@ -97,7 +102,7 @@ function saveLogToFile(logEntry: any) {
 }
 
 // Helper function to save activity logs to file
-function saveActivityLogToFile(logEntry: any) {
+function saveActivityLogToFile(logEntry: any, userId?: string) {
   try {
     // Get current date in local timezone for consistent date handling
     const now = new Date()
@@ -113,23 +118,44 @@ function saveActivityLogToFile(logEntry: any) {
       timestamp: logEntry.timestamp || timestamp,
       id: logEntry.id || Date.now().toString() + Math.random().toString(36).substr(2, 9),
       date: dateString, // Add explicit date field for filtering
-      local_date: dateString // Also add local_date for clarity
+      local_date: dateString, // Also add local_date for clarity
+      userId: userId || 'unknown' // Add user ID for filtering
     }
 
-    // Create logs directory if it doesn't exist
-    const logDir = path.join(process.cwd(), 'logs')
-    if (!fs.existsSync(logDir)) {
-      fs.mkdirSync(logDir, { recursive: true })
-    }
-
-    // Create activity log file using the local date format
-    const logFile = path.join(logDir, `activity-logs-${dateString}.log`)
+    // Create user-specific logs directory structure
+    const baseLogDir = path.join(process.cwd(), 'logs')
+    const userLogDir = userId ? path.join(baseLogDir, 'users', userId, 'activity') : path.join(baseLogDir, 'activity')
     
-    // Append log entry to file
-    const logLine = JSON.stringify(logWithMetadata) + '\n'
-    fs.appendFileSync(logFile, logLine)
+    if (!fs.existsSync(userLogDir)) {
+      fs.mkdirSync(userLogDir, { recursive: true })
+    }
+
+    // Create activity log file using the local date format in user-specific directory
+    const logFile = path.join(userLogDir, `activity-${dateString}.json`)
+    
+    // Read existing logs or create empty array
+    let logs = []
+    try {
+      if (fs.existsSync(logFile)) {
+        const existingData = fs.readFileSync(logFile, 'utf8')
+        logs = JSON.parse(existingData)
+        if (!Array.isArray(logs)) {
+          logs = []
+        }
+      }
+    } catch (parseError) {
+      console.warn('Failed to parse existing activity log file, starting fresh:', parseError)
+      logs = []
+    }
+    
+    // Add new log entry
+    logs.push(logWithMetadata)
+    
+    // Write updated logs back to file
+    fs.writeFileSync(logFile, JSON.stringify(logs, null, 2))
     
     console.log('Activity log saved to file:', logFile)
+    console.log('Activity log entry saved for user:', userId || 'unknown')
     console.log('Activity log entry saved for local date:', dateString)
     console.log('Activity log entry:', JSON.stringify(logWithMetadata, null, 2))
     return true
@@ -141,6 +167,9 @@ function saveActivityLogToFile(logEntry: any) {
 
 export async function POST(request: NextRequest) {
   try {
+    // Initialize stop flag properly on each request
+    initializeStopFlagIfNeeded()
+    
     await dbConnect()
     
     // Get user from token
@@ -290,39 +319,42 @@ export async function POST(request: NextRequest) {
       "total_rows": totalRows,
       "status": "started"
     }
-    saveActivityLogToFile(processingStartLog)
+    saveActivityLogToFile(processingStartLog, userId)
 
-    // Check if stop was already requested before starting
+    // Check if stop was already requested before starting (from previous session)
+    console.log('Checking initial stop flag state...')
     if (shouldStopProcessing()) {
-      console.log('Stop flag detected before processing started')
-      const stopMessage = `Process was stopped before starting. No rows were processed.`
+      console.log('Stop flag detected from previous session - clearing it and continuing with new process')
+      setProcessStopFlag(false)
       
-      const stopLog = {
-        id: Date.now().toString(),
-        timestamp: new Date().toISOString(),
-        type: 'warning',
-        message: stopMessage,
-        details: `Total rows: ${totalRows}, Process stopped before starting`
+      // Double-check that it was cleared
+      if (shouldStopProcessing()) {
+        console.error('Failed to clear stop flag - aborting process')
+        const stopMessage = `Process cannot start due to persistent stop flag. Manual intervention required.`
+        
+        const stopLog = {
+          id: Date.now().toString(),
+          timestamp: new Date().toISOString(),
+          type: 'error',
+          message: stopMessage,
+          details: `Stop flag appears to be stuck - file system issue or permission problem`
+        }
+        saveActivityLogToFile(stopLog, userId)
+        
+        return Response.json({ 
+          success: false, 
+          message: stopMessage,
+          processedRows: 0,
+          totalRows: totalRows,
+          stopped: true,
+          error: 'persistent_stop_flag'
+        })
       }
-      saveActivityLogToFile(stopLog)
-      
-      return Response.json({ 
-        success: false, 
-        message: stopMessage,
-        processedRows: 0,
-        totalRows: totalRows,
-        stopped: true
-      })
     }
 
-    // Only reset stop flag if no previous process is running
-    const currentProcessInfo = getCurrentProcessInfo()
-    if (!currentProcessInfo || currentProcessInfo.status !== 'running') {
-      console.log('No active process detected, resetting stop flag')
-      setProcessStopFlag(false)
-    } else {
-      console.log('Active process detected, preserving stop flag state')
-    }
+    // Always reset stop flag when starting a new process
+    console.log('Starting new process - ensuring stop flag is false')
+    setProcessStopFlag(false)
 
     // Process each row (skip header)
     let captchaErrorOccurred = false
@@ -346,7 +378,7 @@ export async function POST(request: NextRequest) {
           message: stopMessage,
           details: `Total rows: ${jsonData.length - 1}, Processed: ${i}, Remaining: ${jsonData.length - 1 - i}`
         }
-        saveActivityLogToFile(stopLog)
+        saveActivityLogToFile(stopLog, userId)
         
         return Response.json({ 
           success: false, 
@@ -360,11 +392,10 @@ export async function POST(request: NextRequest) {
       console.log(`Stop flag check passed - processing row ${i + 1}`)
       
       // Update current process info for monitoring
-      setCurrentProcessInfo({
+      updateProcessInfo({
         currentRow: i + 1,
         totalRows: jsonData.length - 1,
         processedRows: i,
-        startTime: new Date(),
         status: 'running'
       })
       
@@ -474,7 +505,7 @@ export async function POST(request: NextRequest) {
             message: stopMessage,
             details: `Total rows: ${jsonData.length - 1}, Processed: ${i}, Remaining: ${jsonData.length - 1 - i}, Stopped after automation`
           }
-          saveActivityLogToFile(stopLog)
+          saveActivityLogToFile(stopLog, userId)
           
           return Response.json({ 
             success: false, 
@@ -541,7 +572,7 @@ export async function POST(request: NextRequest) {
             },
             "automation_url": `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/api/gstr2b`
           }
-          saveLogToFile(errorLog)
+          saveLogToFile(errorLog, userId)
           continue // Skip to next row if automation fails
         }
         
@@ -568,7 +599,7 @@ export async function POST(request: NextRequest) {
               "error_details": automationResult,
               "automation_payload": automationPayload
             }
-            saveLogToFile(errorLog)
+            saveLogToFile(errorLog, userId)
             continue // Skip to next row if automation returned an error
           }
           
@@ -587,7 +618,7 @@ export async function POST(request: NextRequest) {
               "automation_payload": automationPayload
             }
           }
-          saveLogToFile(errorLog)
+          saveLogToFile(errorLog, userId)
           continue // Skip to next row if we can't parse the automation response
         }
         
@@ -659,7 +690,7 @@ export async function POST(request: NextRequest) {
           console.log('External Webhook Error Log:', JSON.stringify(errorLog, null, 2))
           
           // Save error log to file
-          saveLogToFile(errorLog)
+          saveLogToFile(errorLog, userId)
           
         } else {
           processedRows++
@@ -743,7 +774,7 @@ export async function POST(request: NextRequest) {
             console.log('Success Log:', JSON.stringify(successLog, null, 2))
             
             // Save success log to file
-            saveLogToFile(successLog)
+            saveLogToFile(successLog, userId)
             
           } catch (parseError) {
             console.log(`Row ${i} - Error processing external webhook response:`, parseError)
@@ -756,7 +787,7 @@ export async function POST(request: NextRequest) {
               "webhook_url": webhookUrl,
               "automation_data": automationResult
             }
-            saveLogToFile(basicSuccessLog)
+            saveLogToFile(basicSuccessLog, userId)
           }
         }
 
@@ -782,7 +813,7 @@ export async function POST(request: NextRequest) {
               message: stopMessage,
               details: `Total rows: ${jsonData.length - 1}, Processed: ${i}, Remaining: ${jsonData.length - 1 - i}, Stopped during automation`
             }
-            saveActivityLogToFile(stopLog)
+            saveActivityLogToFile(stopLog, userId)
             
             return Response.json({ 
               success: false, 
@@ -837,7 +868,7 @@ export async function POST(request: NextRequest) {
           console.log('Processing Error Log:', JSON.stringify(errorLog, null, 2))
           
           // Save error log to file
-          saveLogToFile(errorLog)
+          saveLogToFile(errorLog, userId)
           
           // Add user-friendly error messages
           if (errorType === 'timeout_error') {
@@ -886,9 +917,9 @@ export async function POST(request: NextRequest) {
         stoppedEarly: captchaErrorOccurred
       }
     }
-    saveActivityLogToFile(summaryLog)
+    saveActivityLogToFile(summaryLog, userId)
 
-    // Clear stop flag and process info on completion
+    // Clear stop flag and mark process as completed
     setProcessStopFlag(false)
     const processInfo = getCurrentProcessInfo()
     const finalProcessInfo = {
@@ -900,6 +931,26 @@ export async function POST(request: NextRequest) {
       processId: processInfo?.processId
     }
     setCurrentProcessInfo(finalProcessInfo)
+
+    // Collect process logs from file (optional: you can adjust this logic as needed)
+    // For now, we will collect logs from the current session if available
+    const processLogs: any[] = [] // You can populate this array with logs if needed
+
+    // Collect activity logs from file (optional: you can adjust this logic as needed)
+    const activityLogs: any[] = [] // You can populate this array with activity logs if needed
+
+    // Store results for later retrieval
+    if (processInfo?.processId) {
+      storeProcessResults(processInfo.processId, {
+        success: !captchaErrorOccurred,
+        totalRows,
+        processedRows,
+        errorCount: errors.length,
+        logs: processLogs,
+        activityLogs: activityLogs,
+        completedAt: new Date().toISOString()
+      })
+    }
 
     // Prepare final response
     const finalResponse = {

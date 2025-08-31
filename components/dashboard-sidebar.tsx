@@ -3,9 +3,12 @@
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/components/auth-provider"
-import { LayoutDashboard, FileText, Settings, LogOut, User } from "lucide-react"
+import { LayoutDashboard, FileText, Settings, LogOut, User, AlertTriangle } from "lucide-react"
 import { useRouter, usePathname } from "next/navigation"
 import Image from "next/image"
+import { useState, useEffect } from "react"
+import { isGlobalProcessRunning } from "@/components/dashboard-layout"
+import { useNavigationGuard } from "@/hooks/use-navigation-guard"
 
 interface SidebarProps {
   activeTab?: string
@@ -15,6 +18,25 @@ export function DashboardSidebar({ activeTab }: SidebarProps) {
   const { user, logout } = useAuth()
   const router = useRouter()
   const pathname = usePathname()
+  const [processRunning, setProcessRunning] = useState(false)
+
+  // Use navigation guard hook
+  useNavigationGuard()
+
+  // Check process status periodically
+  useEffect(() => {
+    const checkStatus = () => {
+      setProcessRunning(isGlobalProcessRunning())
+    }
+    
+    // Check immediately
+    checkStatus()
+    
+    // Check every 3 seconds
+    const interval = setInterval(checkStatus, 3000)
+    
+    return () => clearInterval(interval)
+  }, [])
 
   const tabs = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, path: "/dashboard" },
@@ -78,6 +100,23 @@ export function DashboardSidebar({ activeTab }: SidebarProps) {
               </div>
               <div className="text-xs text-sidebar-foreground/60 truncate">
                 ID: {user.id}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Process Running Indicator */}
+      {processRunning && (
+        <div className="mx-4 mb-4 p-3 bg-orange-100 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-lg">
+          <div className="flex items-center space-x-2">
+            <AlertTriangle className="h-4 w-4 text-orange-600 dark:text-orange-400 flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-medium text-orange-800 dark:text-orange-200">
+                Process Running
+              </div>
+              <div className="text-xs text-orange-600 dark:text-orange-400">
+                GSTR-2B processing in progress
               </div>
             </div>
           </div>

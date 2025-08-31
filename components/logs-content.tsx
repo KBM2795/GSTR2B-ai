@@ -1,116 +1,323 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
-import { CheckCircle, XCircle, ChevronLeft, ChevronRight } from "lucide-react"
-import { PageHeader } from "@/components/page-header"
+import { LogsManagement } from "@/components/logs-management"
+import { CheckCircle, XCircle, ChevronLeft, ChevronRight, RefreshCw, Trash2 } from "lucide-react"
 
-interface LogEntry {
-  id: number
-  clientName: string
-  status: "success" | "failed"
+interface ActivityLogEntry {
+  id: string
+  activity: string
   message: string
   timestamp: string
+  status: string
+  [key: string]: any // Allow additional fields
 }
 
 export function LogsContent() {
+  const [activeTab, setActiveTab] = useState("webhook-logs")
   const [currentPage, setCurrentPage] = useState(1)
+  const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([])
+  const [isLoading, setIsLoading] = useState(false)
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const now = new Date()
+    return now.toISOString().split('T')[0] // YYYY-MM-DD format
+  })
   const itemsPerPage = 10
 
-  // Mock data - in real app this would come from your API
-  const logs: LogEntry[] = [
-    {
-      id: 1,
-      clientName: "Client A",
-      status: "success",
-      message: "Downloaded successfully",
-      timestamp: "2024-01-15 10:30:00",
-    },
-    { id: 2, clientName: "Client B", status: "failed", message: "Login failed", timestamp: "2024-01-15 10:25:00" },
-    { id: 3, clientName: "Client C", status: "success", message: "Data processed", timestamp: "2024-01-15 10:20:00" },
-    { id: 4, clientName: "Client D", status: "success", message: "File uploaded", timestamp: "2024-01-15 10:15:00" },
-    {
-      id: 5,
-      clientName: "Client E",
-      status: "failed",
-      message: "Connection timeout",
-      timestamp: "2024-01-15 10:10:00",
-    },
-  ]
+  // Function to get color based on success rate percentage
+  const getSuccessRateColor = (message: string) => {
+    // Extract percentage from message (e.g., "Success rate: 85.50%")
+    const percentMatch = message.match(/Success rate:\s*(\d+(?:\.\d+)?)%/)
+    if (percentMatch) {
+      const percentage = parseFloat(percentMatch[1])
+      if (percentage === 100) return 'text-green-600'
+      if (percentage >= 50) return 'text-orange-600'
+      return 'text-red-600'
+    }
+    // Default color logic for non-percentage messages
+    return ''
+  }
 
-  const totalPages = Math.ceil(logs.length / itemsPerPage)
-  const startIndex = (currentPage - 1) * itemsPerPage
-  const endIndex = startIndex + itemsPerPage
-  const currentLogs = logs.slice(startIndex, endIndex)
+  // Function to get background color for status badges based on success rate
+  const getSuccessRateBadgeColor = (message: string, status: string) => {
+    const percentMatch = message.match(/Success rate:\s*(\d+(?:\.\d+)?)%/)
+    if (percentMatch) {
+      const percentage = parseFloat(percentMatch[1])
+      if (percentage === 100) return 'bg-green-100 text-green-800'
+      if (percentage >= 50) return 'bg-orange-100 text-orange-800'
+      return 'bg-red-100 text-red-800'
+    }
+    // Default color logic for non-percentage messages
+    if (status === "success" || status === "started" || status === "completed") {
+      return 'bg-green-100 text-green-800'
+    }
+    return 'bg-red-100 text-red-800'
+  }
+
+  // Delete activity log function
+  const deleteActivityLog = async (logId: string) => {
+    if (!window.confirm('Delete this activity log? This cannot be undone.')) {
+      return
+    }
+
+    try {
+      // Remove from local state immediately for better UX
+      setActivityLogs(prev => prev.filter(log => log.id !== logId))
+      
+      // Try to delete via API if available
+      try {
+        const response = await fetch(`/api/activity-logs/${logId}`, {
+          method: 'DELETE'
+        })
+        
+        if (!response.ok) {
+          console.warn('Failed to delete activity log via API, but removed from local state')
+        }
+      } catch (error) {
+        console.warn('API not available for activity log deletion, but removed from local state:', error)
+      }
+    } catch (error) {
+      console.error('Failed to delete activity log:', error)
+      // Refresh logs to restore state if deletion failed
+      fetchActivityLogs()
+    }
+  }
+
+  // Clear all activity logs function
+  const clearAllActivityLogs = async () => {
+    if (!window.confirm(`Clear all activity logs for ${selectedDate}? This cannot be undone.`)) {
+      return
+    }
+
+    try {
+      // Clear local state immediately for better UX
+      setActivityLogs([])
+      
+      // Try to clear via API if available
+      try {
+        const response = await fetch(`/api/activity-logs?date=${selectedDate}`, {
+          method: 'DELETE'
+        })
+        
+        if (!response.ok) {
+          console.warn('Failed to clear activity logs via API, but cleared from local state')
+        }
+      } catch (error) {
+        console.warn('API not available for activity log clearing, but cleared from local state:', error)
+      }
+    } catch (error) {
+      console.error('Failed to clear activity logs:', error)
+      // Refresh logs to restore state if clearing failed
+      fetchActivityLogs()
+    }
+  }
+
+  // Activity logs pagination
+  const activityTotalPages = Math.ceil(activityLogs.length / itemsPerPage)
+  const activityStartIndex = (currentPage - 1) * itemsPerPage
+  const activityEndIndex = activityStartIndex + itemsPerPage
+  const currentActivityLogs = activityLogs.slice(activityStartIndex, activityEndIndex)
+
+  // Fetch activity logs
+  const fetchActivityLogs = async () => {
+    setIsLoading(true)
+    try {
+      const response = await fetch(`/api/activity-logs?date=${selectedDate}`)
+      if (response.ok) {
+        const data = await response.json()
+        setActivityLogs(data.logs || [])
+      } else {
+        console.error('Failed to fetch activity logs:', response.statusText)
+        setActivityLogs([])
+      }
+    } catch (error) {
+      console.error('Error fetching activity logs:', error)
+      setActivityLogs([])
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  // Load activity logs when tab changes or date changes
+  useEffect(() => {
+    if (activeTab === "activity-logs") {
+      fetchActivityLogs()
+    }
+  }, [activeTab, selectedDate])
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-serif">Activity Logs</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Client Name</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Message</TableHead>
-              <TableHead>Timestamp</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {currentLogs.map((log) => (
-              <TableRow key={log.id}>
-                <TableCell className="font-medium">{log.clientName}</TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    {log.status === "success" ? (
-                      <CheckCircle className="h-4 w-4 text-green-600" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-red-600" />
-                    )}
-                    <span className={log.status === "success" ? "text-green-600" : "text-red-600"}>
-                      {log.status === "success" ? "Done" : "Failed"}
-                    </span>
-                  </div>
-                </TableCell>
-                <TableCell>{log.message}</TableCell>
-                <TableCell className="text-muted-foreground">{log.timestamp}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+    <div className="space-y-6">
+      {/* Tab Navigation */}
+      <div className="flex space-x-1 bg-muted p-1 rounded-lg">
+        <button
+          onClick={() => setActiveTab("webhook-logs")}
+          className={`flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
+            activeTab === "webhook-logs"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Webhook Logs
+        </button>
+        <button
+          onClick={() => setActiveTab("activity-logs")}
+          className={`flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
+            activeTab === "activity-logs"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Activity Logs
+        </button>
+      </div>
 
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between mt-4">
-            <p className="text-sm text-muted-foreground">
-              Showing {startIndex + 1} to {Math.min(endIndex, logs.length)} of {logs.length} entries
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                disabled={currentPage === 1}
-              >
-                <ChevronLeft className="h-4 w-4" />
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-                disabled={currentPage === totalPages}
-              >
-                Next
-                <ChevronRight className="h-4 w-4" />
-              </Button>
+      {/* Tab Content */}
+      {activeTab === "webhook-logs" && (
+        <LogsManagement />
+      )}
+
+      {activeTab === "activity-logs" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="font-serif">Activity Logs</CardTitle>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label htmlFor="activity-date" className="text-sm font-medium">Date:</label>
+                <input
+                  id="activity-date"
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="px-3 py-1 border border-border rounded-md text-sm"
+                />
+                <Button 
+                  onClick={fetchActivityLogs} 
+                  disabled={isLoading}
+                  size="sm"
+                  className="flex items-center gap-2"
+                >
+                  <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+                  Refresh
+                </Button>
+                {activityLogs.length > 0 && (
+                  <Button 
+                    onClick={clearAllActivityLogs}
+                    variant="destructive" 
+                    size="sm"
+                    className="flex items-center gap-2"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Clear All
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <div className="text-center py-12">
+                <RefreshCw className="h-8 w-8 mx-auto mb-4 text-muted-foreground animate-spin" />
+                <p className="text-muted-foreground">Loading activity logs...</p>
+              </div>
+            ) : activityLogs.length === 0 ? (
+              <div className="text-center py-12">
+                <CheckCircle className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" />
+                <h3 className="text-lg font-medium text-foreground mb-2">No Activity Logs</h3>
+                <p className="text-muted-foreground">
+                  No activity logs found for {selectedDate}. Activity logs will appear here after automation runs.
+                </p>
+              </div>
+            ) : (
+              <>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Activity</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Message</TableHead>
+                      <TableHead>Timestamp</TableHead>
+                      <TableHead className="w-20">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {currentActivityLogs.map((log) => (
+                      <TableRow key={log.id}>
+                        <TableCell className="font-medium">{log.activity || 'Activity'}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            {log.status === "success" || log.status === "started" || log.status === "completed" ? (
+                              <CheckCircle className="h-4 w-4 text-green-600" />
+                            ) : (
+                              <XCircle className="h-4 w-4 text-red-600" />
+                            )}
+                            <span className={`px-2 py-1 rounded-full text-xs font-medium ${getSuccessRateBadgeColor(log.message, log.status)}`}>
+                              {log.status}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="max-w-md">
+                          <div className={`truncate ${getSuccessRateColor(log.message)}`} title={log.message}>
+                            {log.message}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">
+                          {new Date(log.timestamp).toLocaleString()}
+                        </TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => deleteActivityLog(log.id)}
+                            className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-900/20"
+                            title="Delete this activity log"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+
+                {activityTotalPages > 1 && (
+                  <div className="flex items-center justify-between mt-4">
+                    <p className="text-sm text-muted-foreground">
+                      Showing {activityStartIndex + 1} to {Math.min(activityEndIndex, activityLogs.length)} of{" "}
+                      {activityLogs.length} activity logs
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage(currentPage - 1)}
+                        disabled={currentPage === 1}
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                        Previous
+                      </Button>
+                      <span className="text-sm">
+                        Page {currentPage} of {activityTotalPages}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage(currentPage + 1)}
+                        disabled={currentPage === activityTotalPages}
+                      >
+                        Next
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
   )
 }

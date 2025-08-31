@@ -17,6 +17,9 @@ let currentProcess: ProcessInfo | null = null
 // File-based persistence for stop flag
 const getStopFlagPath = () => path.join(process.cwd(), 'temp', 'stop-flag.json')
 
+// File-based persistence for process info
+const getProcessInfoPath = () => path.join(process.cwd(), 'temp', 'process-info.json')
+
 // Initialize stop flag from file if it exists
 function initializeStopFlag() {
   try {
@@ -25,11 +28,30 @@ function initializeStopFlag() {
       const data = fs.readFileSync(stopFlagPath, 'utf8')
       const parsed = JSON.parse(data)
       stopFlag = parsed.stopFlag || false
-      console.log('Stop flag initialized from file:', stopFlag)
     }
   } catch (error) {
     console.warn('Failed to initialize stop flag from file:', error)
     stopFlag = false
+  }
+}
+
+// Initialize process info from file if it exists
+function initializeProcessInfo() {
+  try {
+    const processInfoPath = getProcessInfoPath()
+    if (fs.existsSync(processInfoPath)) {
+      const data = fs.readFileSync(processInfoPath, 'utf8')
+      const parsed = JSON.parse(data)
+      // Convert startTime back to Date object
+      if (parsed.startTime) {
+        parsed.startTime = new Date(parsed.startTime)
+      }
+      currentProcess = parsed
+      console.log('Process info loaded from file:', currentProcess?.processId)
+    }
+  } catch (error) {
+    console.warn('Failed to initialize process info from file:', error)
+    currentProcess = null
   }
 }
 
@@ -52,8 +74,36 @@ function saveStopFlag(value: boolean) {
   }
 }
 
+// Save process info to file
+function saveProcessInfo(processInfo: ProcessInfo | null) {
+  try {
+    const tempDir = path.join(process.cwd(), 'temp')
+    if (!fs.existsSync(tempDir)) {
+      fs.mkdirSync(tempDir, { recursive: true })
+    }
+    
+    const processInfoPath = getProcessInfoPath()
+    if (processInfo === null) {
+      // Delete the file if process info is null
+      if (fs.existsSync(processInfoPath)) {
+        fs.unlinkSync(processInfoPath)
+        console.log('Process info file deleted')
+      }
+    } else {
+      fs.writeFileSync(processInfoPath, JSON.stringify({
+        ...processInfo,
+        timestamp: new Date().toISOString()
+      }, null, 2))
+      console.log('Process info saved to file:', processInfo.processId)
+    }
+  } catch (error) {
+    console.error('Failed to save process info to file:', error)
+  }
+}
+
 // Initialize on module load
 initializeStopFlag()
+initializeProcessInfo()
 
 export function setProcessStopFlag(shouldStop: boolean) {
   console.log(`Setting stop flag: ${stopFlag} -> ${shouldStop}`)
@@ -80,7 +130,6 @@ export function shouldStopProcessing(): boolean {
     console.warn('Failed to read stop flag from file, using memory value:', error)
   }
   
-  console.log(`shouldStopProcessing() returning: ${stopFlag}`)
   return stopFlag
 }
 
@@ -90,9 +139,34 @@ export function setCurrentProcessInfo(info: ProcessInfo) {
     info.processId = `proc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
   }
   currentProcess = info
+  saveProcessInfo(info)
 }
 
 export function getCurrentProcessInfo(): ProcessInfo | null {
+  // Always check the file for the most up-to-date status
+  try {
+    const processInfoPath = getProcessInfoPath()
+    if (fs.existsSync(processInfoPath)) {
+      const data = fs.readFileSync(processInfoPath, 'utf8')
+      const parsed = JSON.parse(data)
+      
+      // Convert startTime back to Date object
+      if (parsed.startTime) {
+        parsed.startTime = new Date(parsed.startTime)
+      }
+      
+      // If the file has different data than our memory, update memory
+      if (!currentProcess || currentProcess.processId !== parsed.processId) {
+        console.log('Process info mismatch, updating from file:', parsed.processId)
+        currentProcess = parsed
+      }
+      
+      return parsed
+    }
+  } catch (error) {
+    console.warn('Failed to read process info from file, using memory value:', error)
+  }
+  
   return currentProcess
 }
 
@@ -101,6 +175,49 @@ export function resetProcessState() {
   stopFlag = false
   currentProcess = null
   saveStopFlag(false)
+  saveProcessInfo(null)
+}
+
+// Update process info (for progress updates, status changes, etc.)
+export function updateProcessInfo(updates: Partial<ProcessInfo>) {
+  const currentInfo = getCurrentProcessInfo()
+  if (currentInfo) {
+    const updatedInfo = { ...currentInfo, ...updates }
+    currentProcess = updatedInfo
+    saveProcessInfo(updatedInfo)
+    console.log('Process info updated:', updatedInfo.processId, updates)
+  } else {
+    console.warn('Cannot update process info: no current process found')
+  }
+}
+
+// Force reset stop flag (useful for clearing stuck states)
+export function forceResetStopFlag() {
+  console.log('Force resetting stop flag to false')
+  stopFlag = false
+  saveStopFlag(false)
+}
+
+// Initialize stop flag on first access (useful for clearing stuck states)
+export function initializeStopFlagIfNeeded() {
+  console.log('Checking and initializing stop flag if needed...')
+  try {
+    const stopFlagPath = getStopFlagPath()
+    if (!fs.existsSync(stopFlagPath)) {
+      console.log('Stop flag file does not exist, creating with false value')
+      saveStopFlag(false)
+    } else {
+      // Read current value and log it
+      const data = fs.readFileSync(stopFlagPath, 'utf8')
+      const parsed = JSON.parse(data)
+      console.log('Current stop flag value from file:', parsed.stopFlag)
+      stopFlag = parsed.stopFlag || false
+    }
+  } catch (error) {
+    console.warn('Failed to initialize stop flag, defaulting to false:', error)
+    stopFlag = false
+    saveStopFlag(false)
+  }
 }
 
 // Store results for later retrieval

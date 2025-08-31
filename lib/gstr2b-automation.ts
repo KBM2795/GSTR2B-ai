@@ -471,128 +471,225 @@ async function generateAndDownloadExcel(page: any, { quarter, month, finYear, st
   }
 
   console.log('Locating GENERATE EXCEL button...');
+  
+  // More specific selectors for Excel button
   const excelSelectors = [
     'button:has-text("GENERATE EXCEL FILE TO DOWNLOAD")',
-    'button:has-text("GENERATE EXCEL")',
+    'button:has-text("GENERATE EXCEL FILE")',
+    'button:has-text("EXCEL"):has-text("GENERATE")',
     'text=/GENERATE\s+EXCEL\s+FILE\s+TO\s+DOWNLOAD/i',
     'text=/GENERATE\s+EXCEL\s+FILE/i'
   ];
 
-  function firstExistingLocator() {
-    for (const sel of excelSelectors) {
-      const loc = page.locator(sel).first();
-      if (loc) return loc;
+  async function findExcelButton() {
+    console.log('Searching for Excel button with multiple strategies...');
+    
+    // Strategy 1: Target Angular-specific button with exact text
+    const angularSelectors = [
+      'button[_ngcontent-mvm-c5]:has-text("GENERATE EXCEL FILE TO DOWNLOAD")',
+      'button.btn.btn-primary:has-text("GENERATE EXCEL FILE TO DOWNLOAD")',
+      'div[class*="col-md-12"] button:has-text("GENERATE EXCEL FILE TO DOWNLOAD")'
+    ];
+    
+    for (const selector of angularSelectors) {
+      try {
+        const button = page.locator(selector);
+        if (await button.count() > 0) {
+          console.log(`✅ Strategy 1: Found Angular button with selector: "${selector}"`);
+          return button.first();
+        }
+      } catch (e) { /* ignore and try next */ }
     }
-    return page.locator('button').filter({ hasText: /GENERATE/i }).first();
+
+    // Strategy 2: Use JavaScript to find button by exact text content
+    console.log('Strategy 1 failed. Using JavaScript to find exact text match...');
+    try {
+      const jsButton = await page.evaluateHandle(() => {
+        const buttons = Array.from(document.querySelectorAll('button'));
+        return buttons.find(btn => {
+          const text = btn.textContent?.trim() || '';
+          return text === 'GENERATE EXCEL FILE TO DOWNLOAD';
+        });
+      });
+      
+      if (jsButton && await jsButton.asElement()) {
+        console.log('✅ Strategy 2: Found button using JavaScript text matching');
+        return page.locator('button').filter({ hasText: 'GENERATE EXCEL FILE TO DOWNLOAD' }).first();
+      }
+    } catch (e) { /* ignore and try next */ }
+
+    // Strategy 3: Find all buttons containing "GENERATE" and filter for "EXCEL"
+    console.log('Strategy 2 failed. Analyzing all GENERATE buttons...');
+    const generateButtons = await page.locator('button:has-text("GENERATE")').all();
+    console.log(`Found ${generateButtons.length} 'GENERATE' buttons.`);
+
+    for (let i = 0; i < generateButtons.length; i++) {
+      const button = generateButtons[i];
+      const text = await button.textContent();
+      console.log(`Button ${i + 1} text: "${text}"`);
+      
+      if (text && text.toUpperCase().includes('EXCEL') && !text.toUpperCase().includes('JSON')) {
+        console.log(`✅ Strategy 3: Found Excel button at index ${i + 1}`);
+        return button;
+      }
+    }
+
+    // Strategy 4: Positional logic - if there are exactly two "Generate" buttons, the second is likely Excel
+    if (generateButtons.length === 2) {
+      const secondButtonText = await generateButtons[1].textContent();
+      console.log(`⚠️ Strategy 4: Using positional logic. Second button text: "${secondButtonText}"`);
+      return generateButtons[1];
+    }
+    
+    console.log('❌ All strategies failed. Could not find a reliable Excel button.');
+    return null;
   }
 
   let clicked = false;
   let generateButtonFound = false;
+  let clickAttempt = 1;
 
-  for (let attempt = 1; attempt <= 5 && !clicked; attempt++) {
-    console.log(`Generate Excel button search attempt ${attempt}/5`);
-    const btn = firstExistingLocator();
-    const buttonCount = await btn.count();
-    if (!buttonCount) {
-      console.log(`Generate Excel button not found (attempt ${attempt})`);
+  // Try to click the button using different methods
+  while (clickAttempt <= 3 && !clicked) {
+    console.log(`\n--- Button Click Attempt ${clickAttempt}/3 ---`);
+    const excelButton = await findExcelButton();
+
+    if (!excelButton) {
+      console.log('Excel button not found in this attempt. Waiting and retrying...');
       await page.waitForTimeout(2000);
+      clickAttempt++;
       continue;
     }
 
     generateButtonFound = true;
+    const buttonText = await excelButton.textContent().catch(() => 'Unknown Text');
+    console.log(`Found button with text: "${buttonText}". Attempting to click.`);
+
     try {
-      await btn.waitFor({ state: 'visible', timeout: 5000 });
-      await btn.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(1000);
-      console.log(`Clicking GENERATE EXCEL (attempt ${attempt})`);
-      await btn.click({ timeout: 6000 });
+      // Ensure button is visible and ready
+      await excelButton.waitFor({ state: 'visible', timeout: 5000 });
+      await excelButton.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500); // Brief pause for Angular to stabilize
+
+      // Method 1: Angular-specific JavaScript click (most reliable for Angular apps)
+      console.log('Trying Angular-optimized JavaScript click...');
+      await excelButton.evaluate((el: HTMLElement) => {
+        // Trigger both click and Angular events
+        el.click();
+        // Also dispatch a proper click event for Angular
+        const clickEvent = new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          view: window
+        });
+        el.dispatchEvent(clickEvent);
+      });
       clicked = true;
-      console.log('Generate Excel button clicked successfully');
-      await page.waitForTimeout(2000);
-    } catch (e: any) {
-      console.log(`Generate Excel click attempt ${attempt} failed:`, e.message);
-      if (attempt === 3) {
+      console.log('✅ Angular JavaScript click successful.');
+
+    } catch (jsError: any) {
+      console.log(`Angular JS click failed: ${jsError.message}. Trying standard Playwright click...`);
+      try {
+        // Method 2: Standard Playwright click with options
+        await excelButton.click({ 
+          timeout: 5000,
+          clickCount: 1,
+          delay: 100  // Small delay between mousedown and mouseup
+        });
+        clicked = true;
+        console.log('✅ Standard click successful.');
+
+      } catch (clickError: any) {
+        console.log(`Standard click failed: ${clickError.message}. Trying force click...`);
         try {
-          console.log('Trying JavaScript click fallback...');
-          await btn.evaluate((el: any) => el.click());
+          // Method 3: Force click as a last resort
+          await excelButton.click({ 
+            force: true, 
+            timeout: 5000,
+            clickCount: 1
+          });
           clicked = true;
-          console.log('JavaScript click successful');
-        } catch (jsError: any) {
-          console.log('JavaScript click also failed:', jsError.message);
+          console.log('✅ Force click successful.');
+        } catch (forceClickError: any) {
+          console.log(`Force click also failed: ${forceClickError.message}`);
         }
       }
-      if (!clicked) await page.waitForTimeout(2000);
+    }
+
+    if (clicked) {
+      console.log('Button click successful. Taking screenshot for verification...');
+      const debugScreenshot = path.join(clientFolder, `debug-after-excel-click-${clickAttempt}.png`);
+      try {
+        await page.screenshot({ path: debugScreenshot, fullPage: true });
+        console.log('Screenshot saved to:', debugScreenshot);
+      } catch (e) { /* ignore */ }
+    } else {
+      console.log(`All click methods failed for attempt ${clickAttempt}.`);
+      clickAttempt++;
+      await page.waitForTimeout(1000);
     }
   }
 
-  if (!generateButtonFound) return { success: false, error: 'Generate Excel button not found after multiple attempts', errorCode: 'BUTTON_NOT_FOUND' };
-  if (!clicked) return { success: false, error: 'Could not click GENERATE EXCEL button after multiple attempts', errorCode: 'BUTTON_CLICK_FAILED' };
+  if (!generateButtonFound) {
+    return { success: false, error: 'Generate Excel button not found after multiple attempts', errorCode: 'BUTTON_NOT_FOUND' };
+  }
+  
+  if (!clicked) {
+    return { success: false, error: 'Could not click GENERATE EXCEL button after multiple attempts', errorCode: 'BUTTON_CLICK_FAILED' };
+  }
 
-  // Wait for download event
-  const downloadEventTimeout = 60000;
-  let downloadObj: any = null;
-  try { downloadObj = await page.waitForEvent('download', { timeout: downloadEventTimeout }); console.log('Download event detected immediately'); } catch { console.log('No immediate download event.'); }
+  // Since the download is immediate, we just wait for the download event.
+  // The old logic for a secondary button is removed.
+  console.log('Waiting for download to start...');
+  
+  try {
+    const download = await page.waitForEvent('download', { timeout: 60000 });
+    console.log('Download event captured. Saving file...');
 
-  if (!downloadObj) {
-    console.log('Searching for secondary download button...');
-    const secondSelectors = [
-      'button:has-text("DOWNLOAD EXCEL")',
-      'button:has-text("CLICK HERE TO DOWNLOAD")',
-      'button:has-text("DOWNLOAD")',
-      'a:has-text("DOWNLOAD")',
-      'button:has-text("CLICK TO DOWNLOAD")',
-      'a[href*="download"]'
-    ];
+    let suggestedFilename = download.suggestedFilename();
+    console.log(`Suggested filename: "${suggestedFilename}"`);
 
-    for (const sel of secondSelectors) {
-      const loc = page.locator(sel).first();
-      const count = await loc.count();
-      if (count > 0) {
-        try {
-          await loc.waitFor({ state: 'visible', timeout: 5000 });
-          await loc.scrollIntoViewIfNeeded();
-          await page.waitForTimeout(1000);
-          console.log('Clicking secondary download button...');
-          await loc.click({ timeout: 6000 });
-          try { downloadObj = await page.waitForEvent('download', { timeout: 45000 }); console.log('Download event captured from secondary button'); break; } catch (downloadError: any) { console.log('Download event timeout after secondary button click:', downloadError?.message || String(downloadError)); }
-        } catch (clickError: any) { console.log(`Error clicking secondary download button (${sel}):`, clickError.message); }
+    // IMPORTANT: Verify file content before saving
+    const tempPath = path.join(storagePath, `temp_${Date.now()}`);
+    await download.saveAs(tempPath);
+
+    const fileBuffer = fs.readFileSync(tempPath);
+    // Check for magic bytes of a ZIP file (which is what .xlsx is)
+    if (fileBuffer.length > 4 && fileBuffer.toString('hex', 0, 4) === '504b0304') {
+      console.log('✅ File content verified. It is a valid zip archive (Excel file).');
+      
+      // If the name is wrong, fix it
+      if (!suggestedFilename.toLowerCase().endsWith('.xlsx')) {
+        console.log(`⚠️ Filename "${suggestedFilename}" is incorrect. Renaming to "${targetBase}.xlsx"`);
+        suggestedFilename = `${targetBase}.xlsx`;
       }
+      
+      const finalSavePath = path.join(clientFolder, suggestedFilename);
+      fs.renameSync(tempPath, finalSavePath);
+      console.log('File saved successfully to:', finalSavePath);
+      return { success: true, filePath: finalSavePath };
+
+    } else {
+      console.log('❌ ERROR: Downloaded file is NOT an Excel file. It is likely JSON.');
+      fs.unlinkSync(tempPath); // Clean up the invalid temp file
+      return { 
+        success: false, 
+        error: 'Downloaded a JSON file instead of Excel. The wrong button was likely clicked.',
+        errorCode: 'WRONG_FILE_TYPE'
+      };
     }
+  } catch (e: any) {
+    console.log('Error during download process:', e.message);
+    const screenshotPath = path.join(clientFolder, `${targetBase}-download-error.png`);
+    await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => {});
+    return { 
+      success: false, 
+      error: 'Failed to capture download event within 60 seconds.', 
+      errorCode: 'DOWNLOAD_TIMEOUT',
+      errorDetail: e.message,
+      debugScreenshot: screenshotPath
+    };
   }
-
-  if (!downloadObj) {
-    const errorLoc = page.locator(':is(.error, .text-danger, .alert-danger, span, div, p) >> text=/not generated|being generated|should be available|error|failed/i');
-    let errText = '';
-    try { if (await errorLoc.count()) errText = (await errorLoc.first().innerText()).trim(); } catch {}
-    if (/being generated|should be available/i.test(errText)) return { success: false, error: 'GSTR-2B not generated yet', detail: errText, filePath: null };
-    const screenshotPath = path.join(clientFolder, `${targetBase}-no-download.png`);
-    try { await page.screenshot({ path: screenshotPath, fullPage: true }); } catch {}
-    return { success: false, error: errText || 'Download event not detected', filePath: null, debugScreenshot: screenshotPath };
-  }
-
-  console.log('Download event captured. Saving file...');
-  let suggested = downloadObj.suggestedFilename();
-  if (!/\.xlsx$/i.test(suggested)) suggested = `${targetBase}.xlsx`;
-  const savePath = path.join(clientFolder, suggested);
-  try { await downloadObj.saveAs(savePath); } catch (e: any) { console.log('saveAs failed, trying stream read', e.message); }
-
-  if (!fs.existsSync(savePath)) {
-    try {
-      const stream = await downloadObj.createReadStream();
-      if (stream) {
-        const chunks: Buffer[] = [];
-        await new Promise((res, rej) => { stream.on('data', (chunk: Buffer) => chunks.push(chunk)); stream.on('end', res); stream.on('error', rej); });
-        fs.writeFileSync(savePath, Buffer.concat(chunks));
-      }
-    } catch (e: any) {
-      console.log('Stream fallback failed', e.message);
-    }
-  }
-
-  if (!fs.existsSync(savePath)) return { success: false, error: 'Download file save failed' };
-  if (savePath !== finalPath) { try { fs.copyFileSync(savePath, finalPath); } catch {} }
-  console.log('Download saved at', finalPath);
-  return { success: true, filePath: finalPath };
 }
 
 async function chooseOptionByPatterns(selectLocator: any, patterns: string[]) {
@@ -1125,7 +1222,7 @@ export async function runGstr2bAutomation(opts: GSTR2BOptions): Promise<GSTR2BRe
     if(!genRes.success){ 
       result.error = genRes.error || 'Download failed'; 
       result.errorCode = genRes.errorCode || 'DOWNLOAD_FAILED';
-      result.errorDetail = genRes.detail || undefined;
+      result.errorDetail = genRes.errorDetail || undefined;
     }
     else {
       result.success=true; 
@@ -1190,7 +1287,12 @@ export async function runGstr2bAutomation(opts: GSTR2BOptions): Promise<GSTR2BRe
         
         console.log('File converted to base64 and folder structure added:', folderStructure);
         
-        // Always clean up the file after converting to base64
+        // DEBUGGING: Disable cleanup to inspect downloaded files
+        console.log('DEBUGGING MODE: Cleanup disabled - file will be kept at:', genRes.filePath);
+        console.log('File size:', fs.statSync(genRes.filePath).size, 'bytes');
+        
+        // Always clean up the file after converting to base64 (DISABLED FOR DEBUGGING)
+        /*
         try { 
           fs.unlinkSync(genRes.filePath); 
           result.cleaned = true; 
@@ -1198,6 +1300,8 @@ export async function runGstr2bAutomation(opts: GSTR2BOptions): Promise<GSTR2BRe
         } catch(cleanupError){ 
           console.log('Cleanup failed after base64 conversion:', (cleanupError as any).message); 
         }
+        */
+        result.cleaned = false; // Mark as not cleaned for debugging
         
       } catch(e){ 
         console.log('Read file for base64 failed', (e as any).message); 

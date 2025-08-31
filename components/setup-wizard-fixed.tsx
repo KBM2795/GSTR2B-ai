@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { FolderOpen, FileSpreadsheet, Settings, Webhook, CheckCircle, AlertCircle } from "lucide-react"
+import { FolderOpen, FileSpreadsheet, Settings, Webhook, CheckCircle, AlertCircle, Download, Info, Folder, FileText } from "lucide-react"
 
 interface SetupWizardProps {
   onComplete: (config: { excelPath: string; storagePath: string; webhookUrl: string }) => void
@@ -19,6 +19,7 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
   const [isStorageFolderSelected, setIsStorageFolderSelected] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState("")
+  const [showInstructions, setShowInstructions] = useState(false)
 
   // Load existing configuration and check for stored handles
   useEffect(() => {
@@ -55,6 +56,26 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
 
     loadExistingConfig()
   }, [])
+
+  const downloadTemplate = async () => {
+    try {
+      const response = await fetch('/GSt Client Data Format.xlsx')
+      if (!response.ok) throw new Error('Failed to download template')
+      
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'GSt Client Data Format.xlsx'
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error('Failed to download template:', error)
+      setError('Failed to download template file')
+    }
+  }
 
   const saveConfigToDatabase = async (config: any) => {
     try {
@@ -210,6 +231,79 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
         <p className="text-gray-600 dark:text-gray-400">
           Configure your Excel source and storage locations to get started
         </p>
+        
+        {/* Instructions Toggle */}
+        <div className="mt-4">
+          <Button
+            onClick={() => setShowInstructions(!showInstructions)}
+            variant="outline"
+            size="sm"
+            className="flex items-center space-x-2"
+          >
+            <Info className="h-4 w-4" />
+            <span>{showInstructions ? 'Hide Instructions' : 'Show Setup Instructions'}</span>
+          </Button>
+        </div>
+
+        {/* Collapsible Instructions */}
+        {showInstructions && (
+          <Card className="mt-4 text-left">
+            <CardHeader>
+              <CardTitle className="flex items-center space-x-2 text-lg">
+                <FileText className="h-5 w-5" />
+                <span>Setup Instructions</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="bg-blue-50 dark:bg-blue-950 p-4 rounded-lg">
+                <h4 className="font-semibold text-blue-900 dark:text-blue-100 mb-2">
+                  📁 Folder Structure Setup
+                </h4>
+                <p className="text-blue-800 dark:text-blue-200 text-sm mb-3">
+                  Create this simple folder structure on your system:
+                </p>
+                <div className="bg-white dark:bg-gray-800 p-3 rounded border font-mono text-xs">
+                  <div>📂 gst-data/</div>
+                  <div className="ml-4">� GSt Client Data Format.xlsx</div>
+                  <div className="ml-4">📂 GSTR2B-ClientData/</div>
+                </div>
+                <p className="text-blue-700 dark:text-blue-300 text-xs mt-2">
+                  Just create these main folders - the automation will handle the rest!
+                </p>
+              </div>
+
+              <div className="bg-green-50 dark:bg-green-950 p-4 rounded-lg">
+                <h4 className="font-semibold text-green-900 dark:text-green-100 mb-2">
+                  📋 Excel Template Setup
+                </h4>
+                <p className="text-green-800 dark:text-green-200 text-sm mb-3">
+                  Download the template and place it as "GSt Client Data Format.xlsx" in your gst-data folder:
+                </p>
+                <Button
+                  onClick={downloadTemplate}
+                  size="sm"
+                  className="flex items-center space-x-2"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Download Template</span>
+                </Button>
+              </div>
+
+              <div className="bg-purple-50 dark:bg-purple-950 p-4 rounded-lg">
+                <h4 className="font-semibold text-purple-900 dark:text-purple-100 mb-2">
+                  ⚙️ Configuration Steps
+                </h4>
+                <ol className="text-purple-800 dark:text-purple-200 text-sm space-y-1 list-decimal list-inside">
+                  <li>Create the gst-data folder with GSTR2B-ClientData subfolder</li>
+                  <li>Download and place the template as "GSt Client Data Format.xlsx"</li>
+                  <li>Select gst-data as your Excel source folder</li>
+                  <li>Choose a separate folder for storing downloaded results</li>
+                  <li>Contact the AutoNerve team to get your webhook URL for email notifications</li>
+                </ol>
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {error && (
@@ -250,7 +344,8 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
             {isExcelFolderSelected && <CheckCircle className="h-5 w-5 text-green-600" />}
           </CardTitle>
           <CardDescription>
-            Choose the folder containing your Excel files that need processing
+            Choose the folder containing your Excel files that need processing.
+            This should be your main gst-data folder.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -282,7 +377,8 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
             {isStorageFolderSelected && <CheckCircle className="h-5 w-5 text-green-600" />}
           </CardTitle>
           <CardDescription>
-            Choose where processed files and results will be saved
+            Choose where processed files and results will be saved.
+            This should be a separate folder from your Excel source for better organization.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -314,7 +410,8 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
             {webhookUrl && <CheckCircle className="h-5 w-5 text-green-600" />}
           </CardTitle>
           <CardDescription>
-            Email workflow endpoint URL for automated notifications and processing updates
+            Email workflow endpoint URL for automated notifications and processing updates.
+            Contact the AutoNerve team to get your specific webhook URL.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -323,11 +420,14 @@ export default function SetupWizard({ onComplete }: SetupWizardProps) {
             <Input
               id="webhook-url"
               type="url"
-              placeholder="https://your-email-workflow-endpoint.com"
+              placeholder="https://your-email-workflow-endpoint.com (ask AutoNerve team)"
               value={webhookUrl}
               onChange={(e) => handleWebhookUrlChange(e.target.value)}
               className="mt-1"
             />
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+              💡 Contact the AutoNerve team to get your webhook URL for email notifications
+            </p>
           </div>
         </CardContent>
       </Card>
