@@ -144,7 +144,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
             async (results) => {
               if (!mounted) return
               // Process completed, handle results
-              console.log('Process completed, handling results:', results)
+              
               await handleProcessCompletion(results)
             }
           )
@@ -154,7 +154,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
             const response = await fetch(`/api/process-gstr2b/results/${status.processId}`)
             if (response.ok) {
               const results = await response.json()
-              console.log('Recovered completed results:', results)
+             
               await handleProcessCompletion(results)
             }
           } catch (error) {
@@ -184,22 +184,12 @@ export function DashboardContent({ config }: DashboardContentProps) {
     
     // Debug: Log the complete result structure
     console.log('=== PROCESS COMPLETION DEBUG ===')
-    console.log('Full result object:', JSON.stringify(result, null, 2))
+    
     console.log('Result has files:', !!result.files)
     console.log('Files array length:', result.files?.length || 0)
     
     if (result.files && result.files.length > 0) {
       console.log('Files structure preview:')
-      result.files.forEach((file: any, index: number) => {
-        console.log(`File ${index + 1}:`, {
-          clientName: file.clientName,
-          fileNo: file.fileNo,
-          filePath: file.filePath,
-          hasBase64: !!file.fileBase64,
-          base64Length: file.fileBase64?.length || 0,
-          folderStructure: file.folderStructure
-        })
-      })
     } else {
       console.log('❌ No files found in result object')
       console.log('Available result properties:', Object.keys(result))
@@ -287,10 +277,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
       setPreviewData(Array.isArray(data) ? data.slice(0, 10) : [])
 
       console.log('=== SENDING TO BACKEND ===')
-      console.log('Excel data rows:', Array.isArray(data) ? data.length : 'Not an array')
-      console.log('Financial Year:', financialYear)
-      console.log('Return Period:', returnPeriod)
-      console.log('Client Folder:', clientFolder)
+
 
       // Send parsed rows to backend
       const response = await fetch('/api/process-gstr2b', {
@@ -310,7 +297,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
       console.log('Response ok:', response.ok)
 
       const result = await response.json()
-      console.log('Backend result:', JSON.stringify(result, null, 2))
+     
       
       if (response.ok) {
         await handleProcessCompletion(result)

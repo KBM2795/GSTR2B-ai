@@ -19,6 +19,10 @@ yarn-error.log*
 # env files
 .env*
 
+# seed files with sensitive data
+/scripts/seed.ts
+/scripts/seed.js
+
 # vercel
 .vercel
 

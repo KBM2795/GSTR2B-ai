@@ -25,9 +25,7 @@ export default function SetupPage() {
     const loadSetupWizard = async () => {
       try {
         const module = await import("@/components/setup-wizard-fixed")
-        console.log('Imported module:', module)
-        console.log('Module default:', module.default)
-        console.log('Type of default:', typeof module.default)
+
         
         if (module.default && typeof module.default === 'function') {
           setSetupWizard(() => module.default)

@@ -60,19 +60,7 @@ export async function saveProcessedFiles(result: ProcessingResult): Promise<{
     }
   }
   
-  // Debug: Log the first file's data structure
-  if (result.files.length > 0) {
-    const firstFile = result.files[0]
-    console.log('Sample file data structure:', {
-      clientName: firstFile.clientName,
-      fileNo: firstFile.fileNo,
-      hasBase64: !!firstFile.fileBase64,
-      base64Length: firstFile.fileBase64?.length || 0,
-      base64Preview: firstFile.fileBase64?.substring(0, 100) + '...',
-      folderStructure: firstFile.folderStructure,
-      filePath: firstFile.filePath
-    })
-  }
+  
 
   let permissionErrorOccurred = false
 
