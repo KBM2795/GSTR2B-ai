@@ -23,6 +23,10 @@ yarn-error.log*
 /scripts/seed.ts
 /scripts/seed.js
 
+# data folders with sensitive content
+/temp/
+/GSTR2B-ClientData/
+
 # vercel
 .vercel
 
