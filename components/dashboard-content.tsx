@@ -182,9 +182,32 @@ export function DashboardContent({ config }: DashboardContentProps) {
   const handleProcessCompletion = async (result: any) => {
     updateProcessingState(false)
     
+    // Debug: Log the complete result structure
+    console.log('=== PROCESS COMPLETION DEBUG ===')
+    console.log('Full result object:', JSON.stringify(result, null, 2))
+    console.log('Result has files:', !!result.files)
+    console.log('Files array length:', result.files?.length || 0)
+    
+    if (result.files && result.files.length > 0) {
+      console.log('Files structure preview:')
+      result.files.forEach((file: any, index: number) => {
+        console.log(`File ${index + 1}:`, {
+          clientName: file.clientName,
+          fileNo: file.fileNo,
+          filePath: file.filePath,
+          hasBase64: !!file.fileBase64,
+          base64Length: file.fileBase64?.length || 0,
+          folderStructure: file.folderStructure
+        })
+      })
+    } else {
+      console.log('❌ No files found in result object')
+      console.log('Available result properties:', Object.keys(result))
+    }
+    
     // Save processed files to storage
     if (result.files && result.files.length > 0) {
-      console.log(`Saving ${result.files.length} recovered files to storage...`)
+      console.log(`Saving ${result.files.length} files to storage...`)
       setFileSaveProgress({ current: 0, total: result.files.length, fileName: 'Starting...' })
       
       const saveResult = await saveProcessedFilesWithProgress(
@@ -196,6 +219,8 @@ export function DashboardContent({ config }: DashboardContentProps) {
       
       setFileSaveProgress(null)
       
+      console.log('Save result:', saveResult)
+      
       if (saveResult.success) {
         setProcessingResult({
           success: true,
@@ -203,10 +228,26 @@ export function DashboardContent({ config }: DashboardContentProps) {
           filePath: result.summary?.totalRows ? `Processed ${result.summary.totalRows} rows` : undefined,
           durationMs: result.durationMs
         })
+        
+        // Show success toast
+        toast({
+          type: 'success',
+          title: 'Files Saved Successfully',
+          description: `${saveResult.savedFiles.length} files have been saved to your storage folder.`,
+          duration: 5000
+        })
       } else {
         setProcessingResult({
           success: false,
-          message: `Processing completed but file saving failed: ${saveResult.errors.join(', ')}`
+          message: `Processing completed but file saving failed: ${saveResult.errors.join('\n')}`
+        })
+        
+        // Show error toast with helpful guidance
+        toast({
+          type: 'error',
+          title: 'File Saving Failed',
+          description: saveResult.errors.length > 0 ? saveResult.errors[0] : 'Unable to save files to storage.',
+          duration: 10000
         })
       }
     } else {
@@ -245,6 +286,12 @@ export function DashboardContent({ config }: DashboardContentProps) {
       // show preview (first 10 rows)
       setPreviewData(Array.isArray(data) ? data.slice(0, 10) : [])
 
+      console.log('=== SENDING TO BACKEND ===')
+      console.log('Excel data rows:', Array.isArray(data) ? data.length : 'Not an array')
+      console.log('Financial Year:', financialYear)
+      console.log('Return Period:', returnPeriod)
+      console.log('Client Folder:', clientFolder)
+
       // Send parsed rows to backend
       const response = await fetch('/api/process-gstr2b', {
         method: 'POST',
@@ -258,12 +305,17 @@ export function DashboardContent({ config }: DashboardContentProps) {
         })
       })
 
-
+      console.log('=== BACKEND RESPONSE ===')
+      console.log('Response status:', response.status)
+      console.log('Response ok:', response.ok)
 
       const result = await response.json()
+      console.log('Backend result:', JSON.stringify(result, null, 2))
+      
       if (response.ok) {
         await handleProcessCompletion(result)
       } else {
+        console.error('Backend error:', result.error)
         setProcessingResult({
           success: false,
           message: result.error || 'GSTR-2B batch processing failed'

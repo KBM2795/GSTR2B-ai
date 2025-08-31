@@ -50,6 +50,16 @@ export async function saveProcessedFiles(result: ProcessingResult): Promise<{
 
   console.log(`=== Saving ${result.files.length} processed files to storage ===`)
   
+  // Check if storage folder is configured
+  const config = excelManager.getConfig()
+  if (!config.storageDirHandle) {
+    return {
+      success: false,
+      savedFiles: [],
+      errors: ['Storage folder not configured. Please select a storage folder in the setup wizard first.']
+    }
+  }
+  
   // Debug: Log the first file's data structure
   if (result.files.length > 0) {
     const firstFile = result.files[0]
@@ -64,16 +74,35 @@ export async function saveProcessedFiles(result: ProcessingResult): Promise<{
     })
   }
 
+  let permissionErrorOccurred = false
+
   for (const fileData of result.files) {
     try {
       await saveBase64File(fileData)
-      savedFiles.push(fileData.filePath)
-      console.log(`✓ Saved: ${fileData.filePath}`)
+      const fileName = getFileName(fileData)
+      savedFiles.push(fileData.filePath || fileName)
+      console.log(`✓ Saved: ${fileData.filePath || fileName}`)
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
-      errors.push(`Failed to save ${fileData.filePath}: ${errorMessage}`)
-      console.error(`✗ Failed to save: ${fileData.filePath}`, error)
+      
+      // Check if it's a permission error
+      if (errorMessage.includes('Permission denied') || errorMessage.includes('NotAllowedError')) {
+        permissionErrorOccurred = true
+      }
+      
+      errors.push(`Failed to save ${fileData.filePath || getFileName(fileData)}: ${errorMessage}`)
+      console.error(`✗ Failed to save: ${fileData.filePath || getFileName(fileData)}`, error)
     }
+  }
+
+  // If permission errors occurred, provide helpful guidance
+  if (permissionErrorOccurred) {
+    errors.push('')
+    errors.push('💡 To fix permission issues:')
+    errors.push('1. Go to the Setup tab and click "Select Storage Folder"')
+    errors.push('2. Choose a folder you have write access to (like Documents or Desktop)')
+    errors.push('3. Make sure to grant the necessary permissions when prompted')
+    errors.push('4. Try the process again')
   }
 
   return {
@@ -180,7 +209,7 @@ async function saveBase64File(fileData: FileData): Promise<void> {
   // Get storage directory handle from excel manager
   const config = excelManager.getConfig()
   if (!config.storageDirHandle) {
-    throw new Error('Storage folder not selected. Please select a storage folder first.')
+    throw new Error('Storage folder not selected. Please select a storage folder first in the setup.')
   }
 
   try {
@@ -194,65 +223,93 @@ async function saveBase64File(fileData: FileData): Promise<void> {
     const folderStructure = fileData.folderStructure
     let currentHandle = config.storageDirHandle
 
-    // Navigate/create year folder
-    if (folderStructure.year) {
-      currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.year, { create: true })
-    }
-
-    // Navigate/create quarter folder
-    if (folderStructure.quarter) {
-      currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.quarter, { create: true })
-    }
-
-    // Navigate/create month folder
-    if (folderStructure.month) {
-      currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.month, { create: true })
-    }
-
-    // Navigate/create client folder if specified
-    if (folderStructure.client_folder) {
-      currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.client_folder, { create: true })
-    }
-
-    // Create and write the file
-    const fileName = getFileName(fileData)
-    
-    // Ensure filename has correct extension
-    const correctedFileName = fileName.toLowerCase().endsWith('.xlsx') ? fileName : fileName.replace(/\.[^.]*$/, '') + '.xlsx'
-    if (correctedFileName !== fileName) {
-      console.log(`Corrected filename from "${fileName}" to "${correctedFileName}"`)
-    }
-    
-    const fileHandle = await (currentHandle as any).getFileHandle(correctedFileName, { create: true })
-    const writable = await (fileHandle as any).createWritable()
-    
-    // Write the entire buffer at once to ensure data integrity
-    await writable.write(arrayBuffer)
-    await writable.close()
-    
-    console.log(`✓ File saved to folder structure: ${correctedFileName} (${bytes.length} bytes)`)
-    
-    // Verify the saved file by reading its header
     try {
-      const savedFileHandle = await (currentHandle as any).getFileHandle(correctedFileName)
-      const savedFile = await (savedFileHandle as any).getFile()
-      const savedBuffer = await savedFile.arrayBuffer()
-      const savedBytes = new Uint8Array(savedBuffer)
-      const savedHeader = Array.from(savedBytes.slice(0, 4)).map(b => b.toString(16).padStart(2, '0')).join('')
-      console.log(`Verification: Saved file header: ${savedHeader}, size: ${savedBytes.length} bytes`)
-    } catch (verifyError) {
-      console.warn('Could not verify saved file:', verifyError)
+      // Navigate/create year folder
+      if (folderStructure.year) {
+        console.log(`Creating/navigating to year folder: ${folderStructure.year}`)
+        currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.year, { create: true })
+      }
+
+      // Navigate/create quarter folder
+      if (folderStructure.quarter) {
+        console.log(`Creating/navigating to quarter folder: ${folderStructure.quarter}`)
+        currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.quarter, { create: true })
+      }
+
+      // Navigate/create month folder
+      if (folderStructure.month) {
+        console.log(`Creating/navigating to month folder: ${folderStructure.month}`)
+        currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.month, { create: true })
+      }
+
+      // Navigate/create client folder if specified
+      if (folderStructure.client_folder) {
+        console.log(`Creating/navigating to client folder: ${folderStructure.client_folder}`)
+        currentHandle = await (currentHandle as any).getDirectoryHandle(folderStructure.client_folder, { create: true })
+      }
+
+      // Create and write the file
+      const fileName = getFileName(fileData)
+      
+      // Ensure filename has correct extension
+      const correctedFileName = fileName.toLowerCase().endsWith('.xlsx') ? fileName : fileName.replace(/\.[^.]*$/, '') + '.xlsx'
+      if (correctedFileName !== fileName) {
+        console.log(`Corrected filename from "${fileName}" to "${correctedFileName}"`)
+      }
+      
+      console.log(`Creating file: ${correctedFileName}`)
+      const fileHandle = await (currentHandle as any).getFileHandle(correctedFileName, { create: true })
+      const writable = await (fileHandle as any).createWritable()
+      
+      // Write the entire buffer at once to ensure data integrity
+      await writable.write(arrayBuffer)
+      await writable.close()
+      
+      console.log(`✓ File saved to folder structure: ${correctedFileName} (${bytes.length} bytes)`)
+      
+      // Verify the saved file by reading its header
+      try {
+        const savedFileHandle = await (currentHandle as any).getFileHandle(correctedFileName)
+        const savedFile = await (savedFileHandle as any).getFile()
+        const savedBuffer = await savedFile.arrayBuffer()
+        const savedBytes = new Uint8Array(savedBuffer)
+        const savedHeader = Array.from(savedBytes.slice(0, 4)).map(b => b.toString(16).padStart(2, '0')).join('')
+        console.log(`Verification: Saved file header: ${savedHeader}, size: ${savedBytes.length} bytes`)
+      } catch (verifyError) {
+        console.warn('Could not verify saved file:', verifyError)
+      }
+
+    } catch (folderError: any) {
+      // Handle folder access errors
+      console.error('Error creating folder structure:', folderError)
+      
+      if (folderError.name === 'NotAllowedError' || folderError.message?.includes('permission')) {
+        throw new Error('Permission denied: Unable to create folders in the selected storage location. Please select a different storage folder or grant the necessary permissions.')
+      } else if (folderError.name === 'SecurityError') {
+        throw new Error('Security error: The selected storage location is not accessible. Please choose a different folder.')
+      } else {
+        throw new Error(`Failed to create folder structure: ${folderError.message}`)
+      }
     }
 
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error saving file to storage:', error)
+    
+    // Check if it's a permission error and provide helpful message
+    if (error.name === 'NotAllowedError' || error.message?.includes('permission')) {
+      throw new Error('Permission denied: Please grant file access permissions or select a different storage folder in the setup.')
+    } else if (error.name === 'SecurityError') {
+      throw new Error('Security error: Cannot access the selected storage location. Please choose a different folder in the setup.')
+    }
+    
     // Fallback to download if File System Access API fails
     try {
+      console.log('Attempting fallback download due to storage error...')
       const arrayBuffer = await base64ToArrayBuffer(fileData.fileBase64)
       downloadFile(new Uint8Array(arrayBuffer), getFileName(fileData))
       console.log('Fallback: File downloaded instead of saved to folder structure')
     } catch (downloadError) {
-      throw new Error(`Failed to save file: ${downloadError}`)
+      throw new Error(`Failed to save file and fallback download failed: ${error.message}`)
     }
   }
 }
@@ -313,19 +370,31 @@ function downloadFile(data: Uint8Array, fileName: string): void {
 function getFileName(fileData: FileData): string {
   let fileName = ''
   
+  // First try to get filename from filePath if provided
   if (fileData.filePath) {
-    // Extract filename from full path
+    // Extract filename from full path (handle both Windows and Unix path separators)
     const pathParts = fileData.filePath.split(/[\\\/]/)
     fileName = pathParts[pathParts.length - 1]
+    console.log(`Extracted filename from path: ${fileData.filePath} -> ${fileName}`)
   }
   
-  // If no filename from path, generate from folder structure
+  // If no filename from path, use clientName and fileNo if available
+  if (!fileName && fileData.clientName && fileData.fileNo) {
+    fileName = `${fileData.clientName}_${fileData.fileNo}.xlsx`
+    console.log(`Generated filename from client data: ${fileName}`)
+  }
+  
+  // If still no filename, generate from folder structure
   if (!fileName) {
     const { year, quarter, month, client_folder } = fileData.folderStructure
-    const baseFileName = `GSTR-2B-${year}-${quarter}-${month}`
+    const baseFileName = `GSTR-2B-${year || 'Unknown'}-${quarter || 'Q'}-${month || 'M'}`
     const clientPrefix = client_folder ? `${client_folder}-` : ''
     fileName = `${clientPrefix}${baseFileName}.xlsx`
+    console.log(`Generated filename from folder structure: ${fileName}`)
   }
+  
+  // Clean up the filename - remove any invalid characters
+  fileName = fileName.replace(/[<>:"/\\|?*]/g, '_')
   
   // Ensure the filename has the correct Excel extension
   if (!fileName.toLowerCase().endsWith('.xlsx') && !fileName.toLowerCase().endsWith('.xls')) {
@@ -338,7 +407,7 @@ function getFileName(fileData: FileData): string {
     fileName = fileName.replace(/\.xls$/i, '.xlsx')
   }
   
-  console.log('Generated filename:', fileName)
+  console.log('Final filename:', fileName)
   return fileName
 }
 
@@ -364,8 +433,20 @@ export async function saveProcessedFilesWithProgress(
     }
   }
 
+  // Check if storage folder is configured
+  const config = excelManager.getConfig()
+  if (!config.storageDirHandle) {
+    return {
+      success: false,
+      savedFiles: [],
+      errors: ['Storage folder not configured. Please select a storage folder in the setup wizard first.']
+    }
+  }
+
   const totalFiles = result.files.length
   console.log(`Saving ${totalFiles} processed files to storage...`)
+
+  let permissionErrorOccurred = false
 
   for (let i = 0; i < result.files.length; i++) {
     const fileData = result.files[i]
@@ -381,9 +462,25 @@ export async function saveProcessedFilesWithProgress(
       console.log(`✓ Saved (${i + 1}/${totalFiles}): ${fileName}`)
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error)
+      
+      // Check if it's a permission error
+      if (errorMessage.includes('Permission denied') || errorMessage.includes('NotAllowedError')) {
+        permissionErrorOccurred = true
+      }
+      
       errors.push(`Failed to save ${fileName}: ${errorMessage}`)
       console.error(`✗ Failed to save (${i + 1}/${totalFiles}): ${fileName}`, error)
     }
+  }
+
+  // If permission errors occurred, provide helpful guidance
+  if (permissionErrorOccurred) {
+    errors.push('')
+    errors.push('💡 To fix permission issues:')
+    errors.push('1. Go to the Setup tab and click "Select Storage Folder"')
+    errors.push('2. Choose a folder you have write access to (like Documents or Desktop)')
+    errors.push('3. Make sure to grant the necessary permissions when prompted')
+    errors.push('4. Try the process again')
   }
 
   return {

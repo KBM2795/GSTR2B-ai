@@ -1,0 +1,56 @@
+{
+  "success": true,
+  "message": "GSTR2B file processing completed",
+  "captchaError": false,
+  "summary": {
+    "totalRows": 2,
+    "processedRows": 1,
+    "errorCount": 1,
+    "successRate": "50.00%",
+    "stoppedEarly": false
+  },
+  "details": {
+    "financialYear": "2022-23",
+    "returnPeriod": "10",
+    "quarter": "Quarter 3",
+    "month": "October",
+    "filePath": null,
+    "sheetName": null,
+    "headers": [
+      "Above 5cr or Below",
+      "E- Invoice",
+      "Code",
+      "SR.NO.",
+      "SR NO.",
+      "CLIENT NAME",
+      "FIRM NAME",
+      "File No.",
+      "ID",
+      "PASSWORD",
+      "GSTIN",
+      " OTP MAIL ID",
+      "Contact NO.1",
+      "Contact Person Name",
+      "Contact NO.2",
+      "Contact Person Name",
+      "Contact NO.3",
+      "Contact Person Name",
+      "Contact NO.4",
+      "Calling No.1",
+      "Calling Person",
+      "Calling NO.2",
+      "Calling Person Name",
+      "Calling NO.3",
+      "Calling Person Name",
+      "Email Id 1",
+      "Email Id 2",
+      "Email Id 3",
+      "Remarks"
+    ],
+    "processedAt": "2025-08-31T10:19:09.346Z"
+  },
+  "errors": [
+    "Row 3: missing username/ID; skipping"
+  ],
+  "files": []
+}

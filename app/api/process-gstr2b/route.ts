@@ -580,11 +580,33 @@ export async function POST(request: NextRequest) {
         let automationResult
         try {
           automationResult = await automationResponse.json()
+          console.log('=== AUTOMATION RESULT DEBUG ===')
           console.log('Automation completed for row', i, 'result summary:', {
             success: automationResult.success,
-            hasData: !!automationResult.data,
-            filePath: automationResult.filePath
+            hasFileBase64: !!automationResult.fileBase64,
+            filePath: automationResult.filePath,
+            fileBase64Length: automationResult.fileBase64?.length || 0,
+            hasFolderStructure: !!automationResult.folderStructure,
+            hasMessage: !!automationResult.message
           })
+          
+          console.log('Full automation result keys:', Object.keys(automationResult))
+          
+          // Debug the actual data being collected
+          if (automationResult && (automationResult.success !== false)) {
+            console.log('✓ Valid automation result detected (success is not false)')
+            console.log('File data preview:', {
+              clientName: rowObject['Client Name'] || rowObject['client_name'] || rowObject['Name'] || rowObject['name'] || `Row ${i}`,
+              fileNo: rowObject['File No.'] || rowObject['file_no'] || rowObject['File No'] || rowObject['fileNo'] || '',
+              hasBase64: !!automationResult.fileBase64,
+              base64Preview: automationResult.fileBase64 ? automationResult.fileBase64.substring(0, 50) + '...' : null,
+              filePath: automationResult.filePath,
+              folderStructure: automationResult.folderStructure
+            })
+          } else {
+            console.log('❌ Invalid automation result or failed')
+            console.log('Full automation result:', JSON.stringify(automationResult, null, 2))
+          }
           
           // Check if automation was successful but returned an error
           if (automationResult.success === false) {
@@ -696,20 +718,40 @@ export async function POST(request: NextRequest) {
           processedRows++
           
           // Collect successful file data for frontend
-          if (automationResult && automationResult.success && automationResult.data) {
-            successfulFiles.push({
+          // Check if automation was successful (either explicit success:true, or no success field with valid data, or just not success:false)
+          const isSuccessful = automationResult && automationResult.success !== false && (
+            automationResult.fileBase64 || automationResult.filePath || automationResult.message
+          )
+          
+          if (isSuccessful) {
+            console.log('✓ Collecting file data from successful automation result')
+            const fileData = {
               clientName: rowObject['Client Name'] || rowObject['client_name'] || rowObject['Name'] || rowObject['name'] || `Row ${i}`,
               fileNo: rowObject['File No.'] || rowObject['file_no'] || rowObject['File No'] || rowObject['fileNo'] || '',
-              fileBase64: automationResult.data.fileBase64 || null,
-              filePath: automationResult.data.filePath || null,
-              folderStructure: automationResult.data.folderStructure || {
+              fileBase64: automationResult.fileBase64 || null,
+              filePath: automationResult.filePath || null,
+              folderStructure: automationResult.folderStructure || {
                 year: financialYear,
                 quarter: getQuarterFromMonth(returnPeriod),
                 month: getMonthName(returnPeriod),
                 client_folder: rowObject['File No.'] || rowObject['file_no'] || clientFolder || '',
-                fullPath: automationResult.data.filePath || null
+                fullPath: automationResult.filePath || null
               }
+            }
+            
+            console.log('File data collected:', {
+              clientName: fileData.clientName,
+              fileNo: fileData.fileNo,
+              hasBase64: !!fileData.fileBase64,
+              base64Length: fileData.fileBase64?.length || 0,
+              filePath: fileData.filePath,
+              folderStructure: fileData.folderStructure
             })
+            
+            successfulFiles.push(fileData)
+          } else {
+            console.log('❌ Skipping file collection - automation result not successful or missing data')
+            console.log('Automation result for analysis:', JSON.stringify(automationResult, null, 2))
           }
           
           try {
@@ -832,9 +874,9 @@ export async function POST(request: NextRequest) {
           let failedStep = 'unknown'
           let errorUrl = 'unknown'
           
-          if (errorMessage.includes('localhost:3001') || errorMessage.includes('automation')) {
+          if (errorMessage.includes('gstr2b') || errorMessage.includes('automation')) {
             failedStep = 'local_automation'
-            errorUrl = 'http://localhost:3001/api/gstr2b-automation'
+            errorUrl = `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/api/gstr2b`
           } else if (errorMessage.includes('webhook') || errorMessage.includes('n8nautonerve')) {
             failedStep = 'external_webhook'
             errorUrl = webhookUrl
@@ -994,6 +1036,16 @@ export async function POST(request: NextRequest) {
       // File data from automation results - collect from successful rows
       files: successfulFiles
     }
+
+    console.log('=== FINAL RESPONSE DEBUG ===')
+    console.log('Final response files count:', finalResponse.files.length)
+    console.log('Files summary:', finalResponse.files.map((file, index) => ({
+      index,
+      clientName: file.clientName,
+      hasBase64: !!file.fileBase64,
+      base64Length: file.fileBase64?.length || 0,
+      filePath: file.filePath
+    })))
 
     // Store results for potential recovery
     if (finalProcessInfo.processId) {

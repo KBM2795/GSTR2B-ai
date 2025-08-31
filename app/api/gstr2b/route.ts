@@ -76,6 +76,7 @@ export async function POST(req: NextRequest) {
 
     if (result.success) {
       return NextResponse.json({ 
+        success: true, // Explicitly set success flag
         message: 'GSTR-2B processed successfully',
         filePath: result.filePath,
         fileBase64: result.fileBase64,
@@ -84,6 +85,7 @@ export async function POST(req: NextRequest) {
       }, { status: 200 })
     } else {
       return NextResponse.json({ 
+        success: false, // Explicitly set success flag
         error: result.error || 'GSTR-2B processing failed',
         errorCode: result.errorCode,
         errorDetail: result.errorDetail,

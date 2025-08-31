@@ -162,5 +162,107 @@
     "date": "2025-08-31",
     "local_date": "2025-08-31",
     "userId": "68b1b6f48c1776907b43f941"
+  },
+  {
+    "activity": "GSTR2B Processing Started",
+    "message": "Started processing GSTR2B file with 2 rows",
+    "file": "N/A",
+    "period": "2022-23-Quarter 2-September",
+    "total_rows": 2,
+    "status": "started",
+    "timestamp": "2025-08-31T09:55:54.584Z",
+    "id": "1756634154585mezxgbq6u",
+    "date": "2025-08-31",
+    "local_date": "2025-08-31",
+    "userId": "68b1b6f48c1776907b43f941"
+  },
+  {
+    "Client Name": "PROCESSING_SUMMARY",
+    "status": 200,
+    "message": "Processed 1/2 rows. Success rate: 50.00%",
+    "summary": {
+      "totalRows": 2,
+      "processedRows": 1,
+      "errorCount": 1,
+      "successRate": "50.00%",
+      "period": "2022-23-Quarter 2-September",
+      "filePath": "N/A",
+      "processedAt": "2025-08-31T09:56:40.398Z",
+      "captchaError": false,
+      "stoppedEarly": false
+    },
+    "timestamp": "2025-08-31T09:56:40.398Z",
+    "id": "1756634200398ap0x3f004",
+    "date": "2025-08-31",
+    "local_date": "2025-08-31",
+    "userId": "68b1b6f48c1776907b43f941"
+  },
+  {
+    "activity": "GSTR2B Processing Started",
+    "message": "Started processing GSTR2B file with 2 rows",
+    "file": "N/A",
+    "period": "2022-23-Quarter 3-October",
+    "total_rows": 2,
+    "status": "started",
+    "timestamp": "2025-08-31T10:18:24.969Z",
+    "id": "1756635504970ylft4dfy3",
+    "date": "2025-08-31",
+    "local_date": "2025-08-31",
+    "userId": "68b1b6f48c1776907b43f941"
+  },
+  {
+    "Client Name": "PROCESSING_SUMMARY",
+    "status": 200,
+    "message": "Processed 1/2 rows. Success rate: 50.00%",
+    "summary": {
+      "totalRows": 2,
+      "processedRows": 1,
+      "errorCount": 1,
+      "successRate": "50.00%",
+      "period": "2022-23-Quarter 3-October",
+      "filePath": "N/A",
+      "processedAt": "2025-08-31T10:19:09.336Z",
+      "captchaError": false,
+      "stoppedEarly": false
+    },
+    "timestamp": "2025-08-31T10:19:09.336Z",
+    "id": "1756635549336xamhsahtu",
+    "date": "2025-08-31",
+    "local_date": "2025-08-31",
+    "userId": "68b1b6f48c1776907b43f941"
+  },
+  {
+    "activity": "GSTR2B Processing Started",
+    "message": "Started processing GSTR2B file with 2 rows",
+    "file": "N/A",
+    "period": "2022-23-Quarter 3-October",
+    "total_rows": 2,
+    "status": "started",
+    "timestamp": "2025-08-31T10:24:45.584Z",
+    "id": "175663588558432uu1y0xq",
+    "date": "2025-08-31",
+    "local_date": "2025-08-31",
+    "userId": "68b1b6f48c1776907b43f941"
+  },
+  {
+    "Client Name": "PROCESSING_SUMMARY",
+    "status": 200,
+    "message": "Processed 1/2 rows. Success rate: 50.00%",
+    "summary": {
+      "totalRows": 2,
+      "processedRows": 1,
+      "errorCount": 1,
+      "successRate": "50.00%",
+      "period": "2022-23-Quarter 3-October",
+      "filePath": "N/A",
+      "processedAt": "2025-08-31T10:25:28.350Z",
+      "captchaError": false,
+      "stoppedEarly": false
+    },
+    "timestamp": "2025-08-31T10:25:28.350Z",
+    "id": "1756635928350iu4jsnemb",
+    "date": "2025-08-31",
+    "local_date": "2025-08-31",
+    "userId": "68b1b6f48c1776907b43f941"
   }
 ]
