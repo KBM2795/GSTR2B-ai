@@ -1287,21 +1287,18 @@ export async function runGstr2bAutomation(opts: GSTR2BOptions): Promise<GSTR2BRe
         
         console.log('File converted to base64 and folder structure added:', folderStructure);
         
-        // DEBUGGING: Disable cleanup to inspect downloaded files
-        console.log('DEBUGGING MODE: Cleanup disabled - file will be kept at:', genRes.filePath);
+        // Clean up the file after converting to base64 to save disk space
         console.log('File size:', fs.statSync(genRes.filePath).size, 'bytes');
+        console.log('Cleaning up downloaded file after base64 conversion...');
         
-        // Always clean up the file after converting to base64 (DISABLED FOR DEBUGGING)
-        /*
         try { 
           fs.unlinkSync(genRes.filePath); 
           result.cleaned = true; 
-          console.log('File cleaned up successfully after base64 conversion');
+          console.log('✓ File cleaned up successfully after base64 conversion');
         } catch(cleanupError){ 
-          console.log('Cleanup failed after base64 conversion:', (cleanupError as any).message); 
+          console.log('⚠️ Cleanup failed after base64 conversion:', (cleanupError as any).message); 
+          result.cleaned = false;
         }
-        */
-        result.cleaned = false; // Mark as not cleaned for debugging
         
       } catch(e){ 
         console.log('Read file for base64 failed', (e as any).message); 
