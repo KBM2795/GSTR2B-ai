@@ -7,7 +7,7 @@
     "dev": "next dev",
     "lint": "next lint",
     "start": "next start",
-    "start:Azure": "npx playwright install --with-deps chromium && node .next/standalone/server.js",  
+    "start:azure": "npx playwright install --with-deps chromium && node .next/standalone/server.js",  
     "start:production": "npx playwright install --with-deps chromium && npm start",
     "seed": "node scripts/seed.js",
     "postinstall": "npm run build"
