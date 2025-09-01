@@ -57,12 +57,21 @@ async function startApp() {
     await runCommand('npx', ['playwright', 'install', 'chromium', '--with-deps'], {}, 600000); // 10 min timeout
     console.log('✅ Playwright browsers installed');
 
+    // Step 2.5: Build the Next.js app if .next directory doesn't exist
+    const fs = require('fs');
+    if (!fs.existsSync('.next')) {
+      console.log('🔨 Step 2.5: Building Next.js app...');
+      await runCommand('npm', ['run', 'build'], {}, 600000); // 10 min timeout
+      console.log('✅ Next.js build completed');
+    } else {
+      console.log('✅ Next.js build already exists');
+    }
+
     // Start the Next.js server
     console.log('🌐 Step 3: Starting Next.js server...');
     console.log(`📍 Server will be available at: https://gstr2b-autonerve.azurewebsites.net`);
     
     // Check if standalone server exists, if not use npm start
-    const fs = require('fs');
     const standaloneServerPath = '.next/standalone/server.js';
     
     if (fs.existsSync(standaloneServerPath)) {
