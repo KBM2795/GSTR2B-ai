@@ -44,28 +44,16 @@ function runCommand(command, args, options = {}, timeoutMs = 600000) { // 10 min
 
 async function startApp() {
   try {
-    console.log('🔍 Checking if dependencies are already installed...');
-    
-    // Check if Playwright is already available
-    try {
-      await runCommand('npx', ['playwright', '--version'], {}, 30000); // 30s timeout for version check
-      console.log('✅ Playwright already available, skipping installation');
-    } catch (error) {
-      console.log('🎭 Installing Playwright (this may take 5-10 minutes on first run)...');
-      
-      try {
-        // Try lightweight installation first
-        await runCommand('npx', ['playwright', 'install', 'chromium'], {}, 600000); // 10 min timeout
-        console.log('✅ Playwright installed successfully');
-      } catch (error) {
-        console.log('⚠️ Playwright installation failed, trying with system dependencies...');
-        await runCommand('npx', ['playwright', 'install-deps', 'chromium'], {}, 300000); // 5 min timeout
-        await runCommand('npx', ['playwright', 'install', 'chromium'], {}, 300000); // 5 min timeout
-      }
-    }
+    console.log('� Step 1: Installing Playwright package...');
+    await runCommand('npm', ['install', 'playwright'], {}, 300000); // 5 min timeout
+    console.log('✅ Playwright package installed');
+
+    console.log('🎭 Step 2: Installing Playwright browsers using npx...');
+    await runCommand('npx', ['playwright', 'install', 'chromium', '--with-deps'], {}, 600000); // 10 min timeout
+    console.log('✅ Playwright browsers installed');
 
     // Start the Next.js server
-    console.log('🌐 Starting Next.js server...');
+    console.log('🌐 Step 3: Starting Next.js server...');
     console.log(`📍 Server will be available at: https://gstr2b-autonerve.azurewebsites.net`);
     
     // Start server without timeout (should run indefinitely)
@@ -73,12 +61,21 @@ async function startApp() {
     
   } catch (error) {
     console.error('💥 Startup failed:', error.message);
-    console.log('🔄 Retrying in 30 seconds...');
+    console.log('🔄 Attempting fallback startup without Playwright...');
     
-    setTimeout(() => {
-      console.log('🔁 Retrying startup...');
-      startApp();
-    }, 30000);
+    try {
+      // Fallback: Start server without Playwright if installation fails
+      console.log('🌐 Starting Next.js server (fallback mode)...');
+      await runCommand('node', ['.next/standalone/server.js'], {}, 0);
+    } catch (fallbackError) {
+      console.error('💥 Fallback startup also failed:', fallbackError.message);
+      console.log('🔄 Retrying in 30 seconds...');
+      
+      setTimeout(() => {
+        console.log('🔁 Retrying startup...');
+        startApp();
+      }, 30000);
+    }
   }
 }
 
