@@ -10,6 +10,7 @@ import { FileSpreadsheet, FolderOpen, Calculator, FileText, Loader2, CheckCircle
 import { PageHeader } from "@/components/page-header"
 import { ExcelManager } from "@/components/excel-manager"
 import { excelManager } from '@/lib/excel-manager'
+import { PermissionChecker } from "@/components/permission-checker"
 import { saveProcessedFilesWithProgress } from '@/lib/file-storage'
 import { checkProcessStatus, resumeProcessMonitoring } from '@/lib/process-status'
 import { setGlobalProcessRunning } from '@/components/dashboard-layout'
@@ -541,6 +542,8 @@ export function DashboardContent({ config }: DashboardContentProps) {
           </div>
         </CardContent>
       </Card>
+
+      <PermissionChecker />
 
       {/* Excel File Manager */}
       <ExcelManager config={config} />
