@@ -16,15 +16,20 @@ function runCommand(command, args, options = {}, timeoutMs = 600000) { // 10 min
       ...options
     });
 
-    // Set timeout
-    const timeout = setTimeout(() => {
-      console.log(`⏰ Command timeout after ${timeoutMs/1000}s, killing process...`);
-      child.kill('SIGTERM');
-      reject(new Error(`Command timeout: ${command}`));
-    }, timeoutMs);
+    // Only set timeout if timeoutMs > 0 (for server commands, use 0 = no timeout)
+    let timeout;
+    if (timeoutMs > 0) {
+      timeout = setTimeout(() => {
+        console.log(`⏰ Command timeout after ${timeoutMs/1000}s, killing process...`);
+        child.kill('SIGTERM');
+        reject(new Error(`Command timeout: ${command}`));
+      }, timeoutMs);
+    } else {
+      console.log(`🔄 Running ${command} indefinitely (no timeout)...`);
+    }
 
     child.on('close', (code) => {
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
       if (code === 0) {
         console.log(`✅ Command completed successfully: ${command}`);
         resolve();
@@ -35,7 +40,7 @@ function runCommand(command, args, options = {}, timeoutMs = 600000) { // 10 min
     });
 
     child.on('error', (error) => {
-      clearTimeout(timeout);
+      if (timeout) clearTimeout(timeout);
       console.error(`❌ Command error: ${error.message}`);
       reject(error);
     });
@@ -56,17 +61,26 @@ async function startApp() {
     console.log('🌐 Step 3: Starting Next.js server...');
     console.log(`📍 Server will be available at: https://gstr2b-autonerve.azurewebsites.net`);
     
-    // Start server without timeout (should run indefinitely)
-    await runCommand('node', ['.next/standalone/server.js'], {}, 0);
+    // Check if standalone server exists, if not use npm start
+    const fs = require('fs');
+    const standaloneServerPath = '.next/standalone/server.js';
+    
+    if (fs.existsSync(standaloneServerPath)) {
+      console.log('📦 Using standalone server...');
+      await runCommand('node', ['.next/standalone/server.js'], {}, 0);
+    } else {
+      console.log('📦 Standalone server not found, using npm start...');
+      await runCommand('npm', ['start'], {}, 0);
+    }
     
   } catch (error) {
     console.error('💥 Startup failed:', error.message);
     console.log('🔄 Attempting fallback startup without Playwright...');
     
     try {
-      // Fallback: Start server without Playwright if installation fails
+      // Fallback: Try npm start instead of standalone
       console.log('🌐 Starting Next.js server (fallback mode)...');
-      await runCommand('node', ['.next/standalone/server.js'], {}, 0);
+      await runCommand('npm', ['start'], {}, 0);
     } catch (fallbackError) {
       console.error('💥 Fallback startup also failed:', fallbackError.message);
       console.log('🔄 Retrying in 30 seconds...');
