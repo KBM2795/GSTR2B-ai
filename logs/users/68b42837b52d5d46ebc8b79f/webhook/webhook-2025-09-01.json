@@ -1,0 +1,36 @@
+[
+  {
+    "Client Name": "Row 1",
+    "status": 400,
+    "message": "Local automation failed: captcha recharge is over",
+    "step": "local_automation",
+    "error_type": "captcha_error",
+    "error_details": {
+      "status_code": 400,
+      "status_text": "Bad Request",
+      "raw_error": "{\"success\":false,\"error\":\"captcha recharge is over\",\"errorCode\":\"CAPTCHA_LIMIT\",\"errorDetail\":null,\"durationMs\":20487}",
+      "parsed_error": {
+        "success": false,
+        "error": "captcha recharge is over",
+        "errorCode": "CAPTCHA_LIMIT",
+        "errorDetail": null,
+        "durationMs": 20487
+      },
+      "automation_payload": {
+        "username": "Bharatkoshikgst",
+        "password": "Bk@1906gst",
+        "quarter": "Quarter 2",
+        "month": "September",
+        "finYear": "2022-23",
+        "clientFolder": "B-27",
+        "headless": true
+      }
+    },
+    "automation_url": "http://localhost:3000/api/gstr2b",
+    "timestamp": "2025-09-01T17:13:17.408Z",
+    "id": "1756746797414ucu32sv4w",
+    "date": "2025-09-01",
+    "local_date": "2025-09-01",
+    "userId": "68b42837b52d5d46ebc8b79f"
+  }
+]

@@ -58,7 +58,9 @@ export async function POST(req: NextRequest) {
     console.log('GSTR-2B automation request:', { username, quarter, month, finYear, clientFolder })
 
     // Run GSTR-2B automation with user's storage path
-    const result = await runGstr2bAutomation({
+    // Send data to external API for GSTR-2B processing
+    const externalApiUrl = 'https://gstr2b.onrender.com/gstr2b'
+    const payload = {
       username,
       password: effectivePassword,
       quarter,
@@ -67,10 +69,24 @@ export async function POST(req: NextRequest) {
       storagePath: config.storagePath,
       client_folder: clientFolder,
       headless,
-      returnFile: false, // Don't return file content in API response
-      cleanupDownloads: false // Keep the downloaded file
+      returnFile: true,
+      cleanupDownloads: true
+    }
+
+    const externalResponse = await fetch(externalApiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
     })
-    
+
+    const result = await externalResponse.json()
+    if (externalResponse.status === 408) {
+        return NextResponse.json({
+            error: 'Request timed out. Please try again later.',
+            timeout: true
+        }, { status: 408 })
+    }
+
     console.log(result);
     
 
