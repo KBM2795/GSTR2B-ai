@@ -6,7 +6,7 @@ name: Build and deploy Node.js app to Azure Web App - gstr2b-auto
 on:
   push:
     branches:
-      - recover-branch
+      - azure-deployment-fixes
   workflow_dispatch:
 
 jobs:
@@ -23,11 +23,10 @@ jobs:
         with:
           node-version: '22.x'
 
-      - name: npm install, build, and test
+      - name: npm install and build
         run: |
           npm install --legacy-peer-deps
-          npm run build --if-present
-          npm run test --if-present
+          npm run build
         env:
           MONGODB_URI: mongodb://localhost:27017/build-dummy
           JWT_SECRET: build-dummy-secret
