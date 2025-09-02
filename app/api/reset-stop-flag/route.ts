@@ -7,14 +7,14 @@ export async function POST(request: NextRequest) {
     console.log('Manual stop flag reset requested')
     
     // Check current state
-    const currentState = shouldStopProcessing()
+    const currentState = await shouldStopProcessing()
     console.log('Current stop flag state:', currentState)
     
     // Force reset
-    forceResetStopFlag()
+    await forceResetStopFlag()
     
     // Verify reset
-    const newState = shouldStopProcessing()
+    const newState = await shouldStopProcessing()
     console.log('New stop flag state after reset:', newState)
     
     return NextResponse.json({
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
 // Get current stop flag state
 export async function GET(request: NextRequest) {
   try {
-    const currentState = shouldStopProcessing()
+    const currentState = await shouldStopProcessing()
     
     return NextResponse.json({
       stopFlag: currentState,

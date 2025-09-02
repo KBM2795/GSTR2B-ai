@@ -8,12 +8,39 @@ import { Label } from './ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
 import { Trash2, TrashIcon, RefreshCw, Calendar, CheckSquare, Square, Play, Pause } from 'lucide-react'
 
+import { Types } from 'mongoose'
+
+// Utility function to convert UTC timestamp to IST display
+function formatToIST(timestamp: string) {
+  const date = new Date(timestamp)
+  return date.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  })
+}
+
 interface LogEntry {
-  id: string
-  'Client Name': string
-  status: number
+  _id: Types.ObjectId
+  type: string
   message: string
   timestamp: string
+  level: string
+  data: {
+    'Client Name'?: string
+    status?: number | string
+    message?: string
+    step?: string
+    error_type?: string
+    error_details?: any
+    [key: string]: any
+  }
+  [key: string]: any
 }
 
 export function LogsManagement() {
@@ -21,12 +48,12 @@ export function LogsManagement() {
   const [selectedLogs, setSelectedLogs] = useState<Set<string>>(new Set())
   const [isLoading, setIsLoading] = useState(false)
   
-  // Ensure we use local date consistently
+  // Ensure we use IST date consistently
   const getLocalDateString = () => {
     const now = new Date()
-    // Adjust for timezone to get local date
-    const localDate = new Date(now.getTime() - (now.getTimezoneOffset() * 60000))
-    return localDate.toISOString().split('T')[0]
+    // Convert to IST for date selection
+    const istDate = new Date(now.getTime() + (5.5 * 60 * 60 * 1000))
+    return istDate.toISOString().split('T')[0]
   }
   
   const [selectedDate, setSelectedDate] = useState(getLocalDateString())
@@ -119,6 +146,7 @@ export function LogsManagement() {
       
       const data = await response.json()
       console.log('API response:', data)
+      console.log('Sample log structure:', data.logs?.[0])
       
       if (data.success) {
         setLogs(data.logs || [])
@@ -258,12 +286,16 @@ export function LogsManagement() {
     if (selectedLogs.size === logs.length) {
       setSelectedLogs(new Set()) // Deselect all
     } else {
-      setSelectedLogs(new Set(logs.map(log => log.id))) // Select all
+      setSelectedLogs(new Set(logs.map(log => log._id.toString()))) // Select all
     }
   }
 
   const getStatusColor = (status: number | string) => {
+    // Handle error types from webhook logs
+    if (status === "captcha_error" || status === "error") return 'text-red-600'
     if (status === "success") return 'text-green-600'
+    
+    // Handle numeric status codes
     const numStatus = typeof status === 'string' ? parseInt(status) : status
     if (isNaN(numStatus)) return 'text-gray-600' // Handle non-numeric strings
     if (numStatus >= 200 && numStatus < 300) return 'text-green-600'
@@ -274,7 +306,14 @@ export function LogsManagement() {
 
   const getStatusBadge = (status: number | string) => {
     const baseClasses = 'px-2 py-1 rounded-full text-xs font-medium'
+    
+    // Handle error types from webhook logs
+    if (status === "captcha_error") return `${baseClasses} bg-orange-100 text-orange-800`
+    if (status === "error") return `${baseClasses} bg-red-100 text-red-800`
     if (status === "success") return `${baseClasses} bg-green-100 text-green-800`
+    if (status === "info") return `${baseClasses} bg-blue-100 text-blue-800`
+    
+    // Handle numeric status codes
     const numStatus = typeof status === 'string' ? parseInt(status) : status
     if (isNaN(numStatus)) return `${baseClasses} bg-gray-100 text-gray-800` // Handle non-numeric strings
     if (numStatus >= 200 && numStatus < 300) return `${baseClasses} bg-green-100 text-green-800`
@@ -446,38 +485,45 @@ export function LogsManagement() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {logs.map((log) => (
-                  <TableRow key={log.id} className={selectedLogs.has(log.id) ? 'bg-primary/10 dark:bg-primary/20' : ''}>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => toggleLogSelection(log.id)}
-                        className="p-0 h-6 w-6"
-                      >
-                        {selectedLogs.has(log.id) ? (
-                          <CheckSquare className="h-4 w-4 text-primary" />
-                        ) : (
-                          <Square className="h-4 w-4" />
-                        )}
-                      </Button>
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      {log['Client Name'] || 'N/A'}
-                    </TableCell>
-                    <TableCell>
-                      <span className={getStatusBadge(log.status)}>
-                        {log.status}
-                      </span>
-                    </TableCell>
-                    <TableCell className="max-w-xs truncate" title={log.message}>
-                      {log.message}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {new Date(log.timestamp).toLocaleString()}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {logs.map((log) => {
+                  // Extract data from nested structure
+                  const clientName = log.data?.['Client Name'] || log.data?.step || 'N/A'
+                  const status = log.data?.status || (log.level === 'error' ? 'error' : 'info')
+                  const message = log.message || log.data?.message || 'No message'
+                  
+                  return (
+                    <TableRow key={log._id.toString()} className={selectedLogs.has(log._id.toString()) ? 'bg-primary/10 dark:bg-primary/20' : ''}>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => toggleLogSelection(log._id.toString())}
+                          className="p-0 h-6 w-6"
+                        >
+                          {selectedLogs.has(log._id.toString()) ? (
+                            <CheckSquare className="h-4 w-4 text-primary" />
+                          ) : (
+                            <Square className="h-4 w-4" />
+                          )}
+                        </Button>
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {clientName}
+                      </TableCell>
+                      <TableCell>
+                        <span className={getStatusBadge(status)}>
+                          {status}
+                        </span>
+                      </TableCell>
+                      <TableCell className="max-w-xs truncate" title={message}>
+                        {message}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {formatToIST(log.timestamp)}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           </div>

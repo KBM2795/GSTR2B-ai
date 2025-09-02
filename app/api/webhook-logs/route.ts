@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { promises as fs } from 'fs'
-import path from 'path'
 import { verifyToken } from '@/lib/auth'
+import { DatabaseLogger } from '@/lib/models'
 
 // Webhook logs API route
 export async function GET(request: NextRequest) {
@@ -20,39 +19,39 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url)
     const date = searchParams.get('date')
-    
-    if (!date) {
-      return NextResponse.json({ error: 'Date parameter is required' }, { status: 400 })
-    }
-
-    // Create user-specific logs directory if it doesn't exist
-    const userLogsDir = path.join(process.cwd(), 'logs', 'users', userId, 'webhook')
-    try {
-      await fs.access(userLogsDir)
-    } catch {
-      await fs.mkdir(userLogsDir, { recursive: true })
-    }
-
-    // Read webhook logs file for the specified date
-    const logFile = path.join(userLogsDir, `webhook-${date}.json`)
+    const limit = parseInt(searchParams.get('limit') || '100')
     
     try {
-      const logData = await fs.readFile(logFile, 'utf-8')
-      const logs = JSON.parse(logData)
+      // Get webhook logs from database
+      let logs = await DatabaseLogger.getLogsForUser(userId, 'webhook', limit)
+      
+      // Filter by date if specified
+      if (date) {
+        const filterDate = new Date(date)
+        const nextDay = new Date(filterDate)
+        nextDay.setDate(nextDay.getDate() + 1)
+        
+        logs = logs.filter(log => {
+          const logDate = new Date(log.timestamp)
+          return logDate >= filterDate && logDate < nextDay
+        })
+      }
       
       return NextResponse.json({ 
         success: true, 
-        logs: Array.isArray(logs) ? logs : [],
+        logs: logs || [],
         date,
-        userId 
+        userId,
+        count: logs?.length || 0
       })
     } catch (error) {
-      // File doesn't exist or is invalid, return empty logs
+      console.error('Error fetching webhook logs from database:', error)
       return NextResponse.json({ 
         success: true, 
         logs: [],
         date,
-        userId 
+        userId,
+        count: 0
       })
     }
   } catch (error) {
@@ -79,53 +78,33 @@ export async function POST(request: NextRequest) {
     const userId = decoded.userId
 
     const body = await request.json()
-    const { date, log } = body
+    const { log } = body
     
-    if (!date || !log) {
-      return NextResponse.json({ error: 'Date and log data are required' }, { status: 400 })
+    if (!log) {
+      return NextResponse.json({ error: 'Log data is required' }, { status: 400 })
     }
 
-    // Create user-specific logs directory if it doesn't exist
-    const userLogsDir = path.join(process.cwd(), 'logs', 'users', userId, 'webhook')
     try {
-      await fs.access(userLogsDir)
-    } catch {
-      await fs.mkdir(userLogsDir, { recursive: true })
+      // Save webhook log to database
+      const clientName = log['Client Name'] || log.clientName || 'Unknown Client'
+      const status = log.status || 'unknown'
+      const message = log.message || 'No message'
+      
+      const savedLog = await DatabaseLogger.logWebhook(userId, clientName, status, message, log)
+      
+      return NextResponse.json({ 
+        success: true, 
+        message: 'Webhook log added successfully',
+        logId: savedLog._id,
+        userId
+      })
+    } catch (error) {
+      console.error('Error saving webhook log to database:', error)
+      return NextResponse.json(
+        { error: 'Failed to save webhook log to database' },
+        { status: 500 }
+      )
     }
-
-    const logFile = path.join(userLogsDir, `webhook-${date}.json`)
-    
-    // Read existing logs or create empty array
-    let logs = []
-    try {
-      const logData = await fs.readFile(logFile, 'utf-8')
-      logs = JSON.parse(logData)
-      if (!Array.isArray(logs)) {
-        logs = []
-      }
-    } catch {
-      // File doesn't exist, start with empty array
-    }
-
-    // Add new log entry with timestamp and ID
-    const newLog = {
-      ...log,
-      id: log.id || `${date}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-      timestamp: log.timestamp || new Date().toISOString(),
-      userId
-    }
-    
-    logs.push(newLog)
-    
-    // Write updated logs back to file
-    await fs.writeFile(logFile, JSON.stringify(logs, null, 2))
-    
-    return NextResponse.json({ 
-      success: true, 
-      message: 'Webhook log added successfully',
-      logId: newLog.id,
-      userId
-    })
   } catch (error) {
     console.error('Error adding webhook log:', error)
     return NextResponse.json(
@@ -154,59 +133,97 @@ export async function DELETE(request: NextRequest) {
     const all = searchParams.get('all')
     const ids = searchParams.get('ids')
     
-    if (!date) {
-      return NextResponse.json({ error: 'Date parameter is required' }, { status: 400 })
-    }
-
-    const userLogsDir = path.join(process.cwd(), 'logs', 'users', userId, 'webhook')
-    const logFile = path.join(userLogsDir, `webhook-${date}.json`)
-
-    if (all === 'true') {
-      // Clear all logs for the date
+    // Note: For MongoDB implementation, we'll need to import the Log model directly
+    // since DatabaseLogger doesn't have delete methods
+    const { Log } = await import('@/lib/models')
+    
+    if (all === 'true' && date) {
+      // Clear all webhook logs for the user and date
       try {
-        await fs.unlink(logFile)
-      } catch {
-        // File doesn't exist, that's fine
-      }
-      
-      return NextResponse.json({ 
-        success: true, 
-        message: `All webhook logs cleared for ${date}`,
-        userId 
-      })
-    } else if (ids) {
-      // Clear specific log entries
-      try {
-        const logData = await fs.readFile(logFile, 'utf-8')
-        let logs = JSON.parse(logData)
+        const filterDate = new Date(date)
+        const nextDay = new Date(filterDate)
+        nextDay.setDate(nextDay.getDate() + 1)
         
-        if (Array.isArray(logs)) {
-          const idsToDelete = ids.split(',').map(id => id.trim())
-          const initialLength = logs.length
-          
-          // Remove logs by ID
-          logs = logs.filter(log => !idsToDelete.includes(log.id))
-          
-          await fs.writeFile(logFile, JSON.stringify(logs, null, 2))
-          
-          const deletedCount = initialLength - logs.length
-          return NextResponse.json({ 
-            success: true, 
-            message: `Deleted ${deletedCount} webhook log(s)`,
-            userId 
-          })
-        }
-      } catch (error) {
-        // File doesn't exist or is invalid
+        const result = await Log.deleteMany({
+          userId,
+          type: 'webhook',
+          timestamp: {
+            $gte: filterDate,
+            $lt: nextDay
+          }
+        })
+        
         return NextResponse.json({ 
           success: true, 
-          message: 'No logs found to delete',
+          message: `Deleted ${result.deletedCount} webhook logs for ${date}`,
+          deletedCount: result.deletedCount,
           userId 
         })
+      } catch (error) {
+        console.error('Error deleting webhook logs by date:', error)
+        return NextResponse.json(
+          { error: 'Failed to delete webhook logs' },
+          { status: 500 }
+        )
+      }
+    } else if (all === 'true') {
+      // Clear all webhook logs for the user
+      try {
+        const result = await Log.deleteMany({
+          userId,
+          type: 'webhook'
+        })
+        
+        return NextResponse.json({ 
+          success: true, 
+          message: `Deleted all ${result.deletedCount} webhook logs`,
+          deletedCount: result.deletedCount,
+          userId 
+        })
+      } catch (error) {
+        console.error('Error deleting all webhook logs:', error)
+        return NextResponse.json(
+          { error: 'Failed to delete webhook logs' },
+          { status: 500 }
+        )
+      }
+    } else if (ids) {
+      // Clear specific log entries by MongoDB ObjectIds
+      try {
+        const { ObjectId } = await import('mongodb')
+        const idsToDelete = ids.split(',').map(id => id.trim())
+        
+        // Convert string IDs to ObjectIds
+        const objectIds = idsToDelete.map(id => {
+          try {
+            return new ObjectId(id)
+          } catch {
+            return null
+          }
+        }).filter(id => id !== null)
+        
+        const result = await Log.deleteMany({
+          _id: { $in: objectIds },
+          userId,
+          type: 'webhook'
+        })
+        
+        return NextResponse.json({ 
+          success: true, 
+          message: `Deleted ${result.deletedCount} webhook log(s)`,
+          deletedCount: result.deletedCount,
+          userId 
+        })
+      } catch (error) {
+        console.error('Error deleting webhook logs by IDs:', error)
+        return NextResponse.json(
+          { error: 'Failed to delete specific webhook logs' },
+          { status: 500 }
+        )
       }
     }
 
-    return NextResponse.json({ error: 'Invalid delete operation' }, { status: 400 })
+    return NextResponse.json({ error: 'Invalid delete operation. Use ?all=true or ?ids=id1,id2' }, { status: 400 })
   } catch (error) {
     console.error('Error deleting webhook logs:', error)
     return NextResponse.json(

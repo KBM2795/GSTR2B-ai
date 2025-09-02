@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { promises as fs } from 'fs'
-import path from 'path'
 import { verifyToken } from '@/lib/auth'
+import { DatabaseLogger } from '@/lib/models'
+import { Types } from 'mongoose'
 
 // Activity logs API route
 export async function GET(request: NextRequest) {
@@ -25,36 +25,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Date parameter is required' }, { status: 400 })
     }
 
-    // Create user-specific logs directory if it doesn't exist
-    const userLogsDir = path.join(process.cwd(), 'logs', 'users', userId, 'activity')
-    try {
-      await fs.access(userLogsDir)
-    } catch {
-      await fs.mkdir(userLogsDir, { recursive: true })
-    }
-
-    // Read activity logs file for the specified date
-    const logFile = path.join(userLogsDir, `activity-${date}.json`)
-    
-    try {
-      const logData = await fs.readFile(logFile, 'utf-8')
-      const logs = JSON.parse(logData)
+    // Fetch activity logs from database for the specified date and user
+    console.log(`Fetching activity logs for userId: ${userId}, date: ${date}`)
+    const logs = await DatabaseLogger.getActivityLogsByDate(userId, date)
+    console.log(`Found ${logs?.length || 0} activity logs`)
+    console.log('Sample log types:', logs?.slice(0, 3).map(log => ({ type: log.type, message: log.message })))
       
-      return NextResponse.json({ 
-        success: true, 
-        logs: Array.isArray(logs) ? logs : [],
-        date,
-        userId 
-      })
-    } catch (error) {
-      // File doesn't exist or is invalid, return empty logs
-      return NextResponse.json({ 
-        success: true, 
-        logs: [],
-        date,
-        userId 
-      })
-    }
+    return NextResponse.json({ 
+      success: true, 
+      logs: logs || [],
+      date,
+      userId,
+      count: logs?.length || 0
+    })
   } catch (error) {
     console.error('Error fetching activity logs:', error)
     return NextResponse.json(
@@ -87,49 +70,31 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Date parameter is required' }, { status: 400 })
     }
 
-    const userLogsDir = path.join(process.cwd(), 'logs', 'users', userId, 'activity')
-    const logFile = path.join(userLogsDir, `activity-${date}.json`)
-
     if (all === 'true') {
-      // Clear all logs for the date
-      try {
-        await fs.unlink(logFile)
-      } catch {
-        // File doesn't exist, that's fine
+      // Clear all activity logs for the date
+      const logs = await DatabaseLogger.getActivityLogsByDate(userId, date)
+      const logIds = logs.map((log: any) => log._id.toString())
+      
+      if (logIds.length > 0) {
+        await DatabaseLogger.deleteLogsByIds(logIds)
       }
       
       return NextResponse.json({ 
         success: true, 
-        message: `All activity logs cleared for ${date}`,
+        message: `All activity logs cleared for ${date} (${logIds.length} logs deleted)`,
         userId 
       })
     } else if (ids) {
       // Clear specific log entries
-      try {
-        const logData = await fs.readFile(logFile, 'utf-8')
-        let logs = JSON.parse(logData)
-        
-        if (Array.isArray(logs)) {
-          const idsToDelete = ids.split(',').map(id => parseInt(id.trim()))
-          // Remove logs by index (assuming ids are indices)
-          logs = logs.filter((_, index) => !idsToDelete.includes(index))
-          
-          await fs.writeFile(logFile, JSON.stringify(logs, null, 2))
-          
-          return NextResponse.json({ 
-            success: true, 
-            message: `Deleted ${idsToDelete.length} activity log(s)`,
-            userId 
-          })
-        }
-      } catch (error) {
-        // File doesn't exist or is invalid
-        return NextResponse.json({ 
-          success: true, 
-          message: 'No logs found to delete',
-          userId 
-        })
-      }
+      const idsToDelete = ids.split(',').map(id => id.trim())
+      const result = await DatabaseLogger.deleteLogsByIds(idsToDelete)
+      
+      return NextResponse.json({ 
+        success: true, 
+        message: `Deleted ${result.deletedCount} activity log(s)`,
+        deletedCount: result.deletedCount,
+        userId 
+      })
     }
 
     return NextResponse.json({ error: 'Invalid delete operation' }, { status: 400 })

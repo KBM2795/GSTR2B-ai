@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyToken } from '@/lib/auth'
-import fs from 'fs'
-import path from 'path'
+import { getProcessResults } from '../../process-state'
 
 // GET /api/process-gstr2b/results/[processId]
 export async function GET(
@@ -20,26 +19,20 @@ export async function GET(
       return NextResponse.json({ error: 'Invalid authentication token' }, { status: 401 })
     }
 
-    const processId = params.processId
+    const processId = (await params).processId
     if (!processId) {
       return NextResponse.json({ error: 'Process ID required' }, { status: 400 })
     }
 
-    // Try to read stored results
-    const resultsPath = path.join(process.cwd(), 'temp', `process-results-${processId}.json`)
-    
-    if (!fs.existsSync(resultsPath)) {
-      return NextResponse.json({ error: 'Results not found' }, { status: 404 })
-    }
+    console.log(`Retrieving results for processId: ${processId}`)
 
-    const resultsData = fs.readFileSync(resultsPath, 'utf-8')
-    const results = JSON.parse(resultsData)
+    // Try to read stored results from database
+    const results = await getProcessResults(processId)
     
-    // Optionally clean up old results file
-    try {
-      fs.unlinkSync(resultsPath)
-    } catch (cleanupError) {
-      console.warn('Failed to cleanup results file:', cleanupError)
+    console.log(`Results found:`, results ? 'Yes' : 'No')
+    
+    if (!results) {
+      return NextResponse.json({ error: 'Results not found' }, { status: 404 })
     }
     
     return NextResponse.json(results)

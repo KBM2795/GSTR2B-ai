@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get current process info
-    const processInfo = getCurrentProcessInfo()
+    const processInfo = await getCurrentProcessInfo()
     
     // Process is only considered running if status is explicitly 'running'
     // All other statuses (completed, stopped, error, idle) mean not running
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
       if (timeDiff > maxStaleTime) {
         console.log('Detected stale process info (running too long), resetting state')
         const { resetProcessState } = await import('../process-state')
-        resetProcessState()
+        await resetProcessState()
         isActuallyRunning = false
       } else {
         isActuallyRunning = true
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       if (timeDiff > cleanupTime) {
         console.log(`Cleaning up ${processInfo.status} process info after 30 seconds`)
         const { resetProcessState } = await import('../process-state')
-        resetProcessState()
+        await resetProcessState()
       }
     }
     

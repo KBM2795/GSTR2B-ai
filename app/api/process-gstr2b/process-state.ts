@@ -1,6 +1,5 @@
-// Process state management for GSTR-2B automation
-import fs from 'fs'
-import path from 'path'
+// Process state management for GSTR-2B automation - MongoDB version
+import { ProcessManager, FlagManager } from '../../../lib/models'
 
 interface ProcessInfo {
   totalRows: number
@@ -9,182 +8,207 @@ interface ProcessInfo {
   startTime: Date
   status: 'running' | 'stopped' | 'completed' | 'error'
   processId?: string
+  userId?: string
 }
 
+// Global fallback variables (in case database fails)
 let stopFlag = false
 let currentProcess: ProcessInfo | null = null
 
-// File-based persistence for stop flag
-const getStopFlagPath = () => path.join(process.cwd(), 'temp', 'stop-flag.json')
+// Default user ID for global processes (you might want to make this dynamic)
+const DEFAULT_USER_ID = 'system'
 
-// File-based persistence for process info
-const getProcessInfoPath = () => path.join(process.cwd(), 'temp', 'process-info.json')
-
-// Initialize stop flag from file if it exists
-function initializeStopFlag() {
+// Initialize stop flag from database if it exists
+async function initializeStopFlag() {
   try {
-    const stopFlagPath = getStopFlagPath()
-    if (fs.existsSync(stopFlagPath)) {
-      const data = fs.readFileSync(stopFlagPath, 'utf8')
-      const parsed = JSON.parse(data)
-      stopFlag = parsed.stopFlag || false
-    }
+    const flag = await FlagManager.getFlag('global_stop_flag')
+    stopFlag = flag === true
+    console.log('Stop flag initialized from database:', stopFlag)
   } catch (error) {
-    console.warn('Failed to initialize stop flag from file:', error)
+    console.warn('Failed to initialize stop flag from database:', error)
     stopFlag = false
   }
 }
 
-// Initialize process info from file if it exists
-function initializeProcessInfo() {
+// Initialize process info from database if it exists
+async function initializeProcessInfo() {
   try {
-    const processInfoPath = getProcessInfoPath()
-    if (fs.existsSync(processInfoPath)) {
-      const data = fs.readFileSync(processInfoPath, 'utf8')
-      const parsed = JSON.parse(data)
-      // Convert startTime back to Date object
-      if (parsed.startTime) {
-        parsed.startTime = new Date(parsed.startTime)
+    // Get the most recent process for the default user
+    const processes = await ProcessManager.getAllUserProcesses(DEFAULT_USER_ID)
+    if (processes && processes.length > 0) {
+      const latestProcess = processes[0] // Already sorted by lastActivity desc
+      if (latestProcess.status === 'running') {
+        currentProcess = {
+          totalRows: latestProcess.metadata?.totalRows || 0,
+          processedRows: latestProcess.metadata?.processedRows || 0,
+          currentRow: latestProcess.metadata?.currentRow,
+          startTime: latestProcess.startTime || new Date(),
+          status: latestProcess.status as any,
+          processId: latestProcess.processId,
+          userId: latestProcess.userId
+        }
+        console.log('Process info loaded from database:', currentProcess?.processId)
       }
-      currentProcess = parsed
-      console.log('Process info loaded from file:', currentProcess?.processId)
     }
   } catch (error) {
-    console.warn('Failed to initialize process info from file:', error)
+    console.warn('Failed to initialize process info from database:', error)
     currentProcess = null
   }
 }
 
-// Save stop flag to file
-function saveStopFlag(value: boolean) {
+// Save stop flag to database
+async function saveStopFlag(value: boolean) {
   try {
-    const tempDir = path.join(process.cwd(), 'temp')
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true })
-    }
-    
-    const stopFlagPath = getStopFlagPath()
-    fs.writeFileSync(stopFlagPath, JSON.stringify({ 
-      stopFlag: value, 
-      timestamp: new Date().toISOString() 
-    }, null, 2))
-    console.log('Stop flag saved to file:', value)
+    await FlagManager.setFlag('global_stop_flag', value, 'stop')
+    console.log('Stop flag saved to database:', value)
   } catch (error) {
-    console.error('Failed to save stop flag to file:', error)
+    console.error('Failed to save stop flag to database:', error)
+    // Fallback to memory
+    stopFlag = value
   }
 }
 
-// Save process info to file
-function saveProcessInfo(processInfo: ProcessInfo | null) {
+// Save process info to database
+async function saveProcessInfo(processInfo: ProcessInfo | null) {
   try {
-    const tempDir = path.join(process.cwd(), 'temp')
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true })
-    }
-    
-    const processInfoPath = getProcessInfoPath()
     if (processInfo === null) {
-      // Delete the file if process info is null
-      if (fs.existsSync(processInfoPath)) {
-        fs.unlinkSync(processInfoPath)
-        console.log('Process info file deleted')
+      // Mark current process as completed/stopped
+      if (currentProcess?.processId) {
+        await ProcessManager.updateStatus(
+          currentProcess.userId || DEFAULT_USER_ID,
+          currentProcess.processId,
+          'stopped'
+        )
+        console.log('Process marked as stopped in database')
       }
     } else {
-      fs.writeFileSync(processInfoPath, JSON.stringify({
-        ...processInfo,
-        timestamp: new Date().toISOString()
-      }, null, 2))
-      console.log('Process info saved to file:', processInfo.processId)
+      const userId = processInfo.userId || DEFAULT_USER_ID
+      const processId = processInfo.processId || `proc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+      
+      await ProcessManager.updateStatus(userId, processId, processInfo.status, {
+        totalRows: processInfo.totalRows,
+        processedRows: processInfo.processedRows,
+        currentRow: processInfo.currentRow,
+        startTime: processInfo.startTime
+      })
+      
+      console.log('Process info saved to database:', processId)
     }
   } catch (error) {
-    console.error('Failed to save process info to file:', error)
+    console.error('Failed to save process info to database:', error)
+    // Fallback to memory
+    currentProcess = processInfo
   }
 }
 
-// Initialize on module load
-initializeStopFlag()
-initializeProcessInfo()
+// Initialize on module load (async initialization)
+let isInitialized = false
 
-export function setProcessStopFlag(shouldStop: boolean) {
+async function ensureInitialized() {
+  if (!isInitialized) {
+    await initializeStopFlag()
+    await initializeProcessInfo()
+    isInitialized = true
+  }
+}
+
+export async function setProcessStopFlag(shouldStop: boolean) {
+  await ensureInitialized()
   console.log(`Setting stop flag: ${stopFlag} -> ${shouldStop}`)
   stopFlag = shouldStop
-  saveStopFlag(shouldStop)
+  await saveStopFlag(shouldStop)
 }
 
-export function shouldStopProcessing(): boolean {
-  // Always check the file for the most up-to-date status
-  try {
-    const stopFlagPath = getStopFlagPath()
-    if (fs.existsSync(stopFlagPath)) {
-      const data = fs.readFileSync(stopFlagPath, 'utf8')
-      const parsed = JSON.parse(data)
-      const fileStopFlag = parsed.stopFlag || false
-      
-      // If the file has a different value than our memory, update memory
-      if (fileStopFlag !== stopFlag) {
-        console.log(`Stop flag mismatch - memory: ${stopFlag}, file: ${fileStopFlag}, using file value`)
-        stopFlag = fileStopFlag
-      }
-    }
-  } catch (error) {
-    console.warn('Failed to read stop flag from file, using memory value:', error)
-  }
+export async function shouldStopProcessing(): Promise<boolean> {
+  await ensureInitialized()
   
-  return stopFlag
+  try {
+    // Always check the database for the most up-to-date status
+    const flag = await FlagManager.getFlag('global_stop_flag')
+    const dbStopFlag = flag === true
+    
+    // If the database has a different value than our memory, update memory
+    if (dbStopFlag !== stopFlag) {
+      console.log(`Stop flag mismatch - memory: ${stopFlag}, database: ${dbStopFlag}, using database value`)
+      stopFlag = dbStopFlag
+    }
+    
+    return stopFlag
+  } catch (error) {
+    console.warn('Failed to read stop flag from database, using memory value:', error)
+    return stopFlag
+  }
 }
 
-export function setCurrentProcessInfo(info: ProcessInfo) {
+export async function setCurrentProcessInfo(info: ProcessInfo) {
+  await ensureInitialized()
+  
   // Generate processId if not provided
   if (!info.processId) {
     info.processId = `proc_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
   }
+  
+  // Set default userId if not provided
+  if (!info.userId) {
+    info.userId = DEFAULT_USER_ID
+  }
+  
   currentProcess = info
-  saveProcessInfo(info)
+  await saveProcessInfo(info)
 }
 
-export function getCurrentProcessInfo(): ProcessInfo | null {
-  // Always check the file for the most up-to-date status
+export async function getCurrentProcessInfo(): Promise<ProcessInfo | null> {
+  await ensureInitialized()
+  
   try {
-    const processInfoPath = getProcessInfoPath()
-    if (fs.existsSync(processInfoPath)) {
-      const data = fs.readFileSync(processInfoPath, 'utf8')
-      const parsed = JSON.parse(data)
+    // Get the most recent process for the default user
+    const processes = await ProcessManager.getAllUserProcesses(DEFAULT_USER_ID)
+    if (processes && processes.length > 0) {
+      const latestProcess = processes[0] // Already sorted by lastActivity desc
       
-      // Convert startTime back to Date object
-      if (parsed.startTime) {
-        parsed.startTime = new Date(parsed.startTime)
+      const dbProcessInfo: ProcessInfo = {
+        totalRows: latestProcess.metadata?.totalRows || 0,
+        processedRows: latestProcess.metadata?.processedRows || 0,
+        currentRow: latestProcess.metadata?.currentRow,
+        startTime: latestProcess.startTime || new Date(),
+        status: latestProcess.status as any,
+        processId: latestProcess.processId,
+        userId: latestProcess.userId
       }
       
-      // If the file has different data than our memory, update memory
-      if (!currentProcess || currentProcess.processId !== parsed.processId) {
-        console.log('Process info mismatch, updating from file:', parsed.processId)
-        currentProcess = parsed
+      // If the database has different data than our memory, update memory
+      if (!currentProcess || currentProcess.processId !== dbProcessInfo.processId) {
+        console.log('Process info mismatch, updating from database:', dbProcessInfo.processId)
+        currentProcess = dbProcessInfo
       }
       
-      return parsed
+      return dbProcessInfo
     }
   } catch (error) {
-    console.warn('Failed to read process info from file, using memory value:', error)
+    console.warn('Failed to read process info from database, using memory value:', error)
   }
   
   return currentProcess
 }
 
-export function resetProcessState() {
+export async function resetProcessState() {
+  await ensureInitialized()
   console.log('Resetting process state and clearing stop flag')
   stopFlag = false
   currentProcess = null
-  saveStopFlag(false)
-  saveProcessInfo(null)
+  await saveStopFlag(false)
+  await saveProcessInfo(null)
 }
 
 // Update process info (for progress updates, status changes, etc.)
-export function updateProcessInfo(updates: Partial<ProcessInfo>) {
-  const currentInfo = getCurrentProcessInfo()
+export async function updateProcessInfo(updates: Partial<ProcessInfo>) {
+  await ensureInitialized()
+  const currentInfo = await getCurrentProcessInfo()
+  
   if (currentInfo) {
     const updatedInfo = { ...currentInfo, ...updates }
     currentProcess = updatedInfo
-    saveProcessInfo(updatedInfo)
+    await saveProcessInfo(updatedInfo)
     console.log('Process info updated:', updatedInfo.processId, updates)
   } else {
     console.warn('Cannot update process info: no current process found')
@@ -192,46 +216,81 @@ export function updateProcessInfo(updates: Partial<ProcessInfo>) {
 }
 
 // Force reset stop flag (useful for clearing stuck states)
-export function forceResetStopFlag() {
+export async function forceResetStopFlag() {
+  await ensureInitialized()
   console.log('Force resetting stop flag to false')
   stopFlag = false
-  saveStopFlag(false)
+  await saveStopFlag(false)
 }
 
 // Initialize stop flag on first access (useful for clearing stuck states)
-export function initializeStopFlagIfNeeded() {
+export async function initializeStopFlagIfNeeded() {
+  await ensureInitialized()
   console.log('Checking and initializing stop flag if needed...')
+  
   try {
-    const stopFlagPath = getStopFlagPath()
-    if (!fs.existsSync(stopFlagPath)) {
-      console.log('Stop flag file does not exist, creating with false value')
-      saveStopFlag(false)
+    const flag = await FlagManager.getFlag('global_stop_flag')
+    if (flag === null) {
+      console.log('Stop flag does not exist in database, creating with false value')
+      await saveStopFlag(false)
     } else {
-      // Read current value and log it
-      const data = fs.readFileSync(stopFlagPath, 'utf8')
-      const parsed = JSON.parse(data)
-      console.log('Current stop flag value from file:', parsed.stopFlag)
-      stopFlag = parsed.stopFlag || false
+      console.log('Current stop flag value from database:', flag)
+      stopFlag = flag === true
     }
   } catch (error) {
     console.warn('Failed to initialize stop flag, defaulting to false:', error)
     stopFlag = false
-    saveStopFlag(false)
+    await saveStopFlag(false)
   }
 }
 
 // Store results for later retrieval
-export function storeProcessResults(processId: string, results: any) {
+export async function storeProcessResults(processId: string, results: any, userId?: string) {
   try {
-    const tempDir = path.join(process.cwd(), 'temp')
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true })
-    }
+    const flagKey = `process_results_${processId}`
+    console.log(`Storing results for process ${processId} with key: ${flagKey}`)
+    console.log(`Results type:`, typeof results)
+    console.log(`Results content:`, JSON.stringify(results, null, 2))
     
-    const resultsPath = path.join(tempDir, `process-results-${processId}.json`)
-    fs.writeFileSync(resultsPath, JSON.stringify(results, null, 2))
-    console.log(`Results stored for process ${processId}`)
+    // Store with processId and userId for better organization, expire after 24 hours
+    await FlagManager.setFlag(
+      flagKey, 
+      results, 
+      'status', 
+      userId, 
+      processId, 
+      1440, // 24 hours = 1440 minutes
+      `GSTR2B processing results for process ${processId}`
+    )
+    console.log(`Results stored in database for process ${processId}`)
   } catch (error) {
-    console.error('Failed to store process results:', error)
+    console.error('Failed to store process results in database:', error)
+  }
+}
+
+// Retrieve stored results
+export async function getProcessResults(processId: string) {
+  try {
+    const flagKey = `process_results_${processId}`
+    console.log(`Looking for flag with key: ${flagKey}`)
+    
+    const results = await FlagManager.getFlag(flagKey)
+    console.log(`Flag retrieval result:`, results ? 'Found' : 'Not found')
+    
+    return results
+  } catch (error) {
+    console.error('Failed to retrieve process results from database:', error)
+    return null
+  }
+}
+
+// Clean up old results (optional - call this periodically)
+export async function cleanupOldResults() {
+  try {
+    // This would require additional logic to find and delete old result flags
+    // For now, you can implement this based on your needs
+    console.log('Cleanup old results - implement based on your needs')
+  } catch (error) {
+    console.error('Failed to cleanup old results:', error)
   }
 }

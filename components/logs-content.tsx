@@ -7,12 +7,41 @@ import { Button } from "@/components/ui/button"
 import { LogsManagement } from "@/components/logs-management"
 import { CheckCircle, XCircle, ChevronLeft, ChevronRight, RefreshCw, Trash2 } from "lucide-react"
 
+import { Types } from 'mongoose'
+
+// Utility function to convert UTC timestamp to IST display
+function formatToIST(timestamp: string) {
+  const date = new Date(timestamp)
+  // Add 5.5 hours for IST
+  const istDate = new Date(date.getTime() + (5.5 * 60 * 60 * 1000))
+  return istDate.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  })
+}
+
 interface ActivityLogEntry {
-  id: string
-  activity: string
+  _id: Types.ObjectId
+  type: string
   message: string
   timestamp: string
-  status: string
+  level: string
+  data: {
+    activity?: string
+    status?: string
+    file?: string
+    period?: string
+    total_rows?: number
+    date?: string
+    local_date?: string
+    [key: string]: any
+  }
   [key: string]: any // Allow additional fields
 }
 
@@ -22,8 +51,10 @@ export function LogsContent() {
   const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [selectedDate, setSelectedDate] = useState(() => {
+    // Get current date in IST
     const now = new Date()
-    return now.toISOString().split('T')[0] // YYYY-MM-DD format
+    const istDate = new Date(now.getTime() + (5.5 * 60 * 60 * 1000))
+    return istDate.toISOString().split('T')[0] // YYYY-MM-DD format
   })
   const itemsPerPage = 10
 
@@ -65,7 +96,7 @@ export function LogsContent() {
 
     try {
       // Remove from local state immediately for better UX
-      setActivityLogs(prev => prev.filter(log => log.id !== logId))
+      setActivityLogs(prev => prev.filter(log => log._id.toString() !== logId))
       
       // Try to delete via API if available
       try {
@@ -243,42 +274,64 @@ export function LogsContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {currentActivityLogs.map((log) => (
-                      <TableRow key={log.id}>
-                        <TableCell className="font-medium">{log.activity || 'Activity'}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            {log.status === "success" || log.status === "started" || log.status === "completed" ? (
-                              <CheckCircle className="h-4 w-4 text-green-600" />
-                            ) : (
-                              <XCircle className="h-4 w-4 text-red-600" />
-                            )}
-                            <span className={`px-2 py-1 rounded-full text-xs font-medium ${getSuccessRateBadgeColor(log.message, log.status)}`}>
-                              {log.status}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="max-w-md">
-                          <div className={`truncate ${getSuccessRateColor(log.message)}`} title={log.message}>
-                            {log.message}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {new Date(log.timestamp).toLocaleString()}
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => deleteActivityLog(log.id)}
-                            className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-900/20"
-                            title="Delete this activity log"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {currentActivityLogs.map((log) => {
+                      // Handle both activity logs and webhook logs that might be returned
+                      let activity, status, isSuccess
+                      
+                      if (log.type === 'activity') {
+                        // Proper activity log structure
+                        activity = log.data?.activity || 'Activity'
+                        status = log.data?.status || log.level || 'info'
+                      } else if (log.type === 'webhook') {
+                        // Webhook log structure (fallback)
+                        activity = log.data?.['Client Name'] || log.data?.step || 'Webhook'
+                        const statusCode = log.data?.status ? Number(log.data.status) : 200
+                        status = log.data?.error_type || (statusCode >= 400 ? 'error' : 'success')
+                      } else {
+                        // Generic fallback
+                        activity = log.type || 'Activity'
+                        status = log.level || 'info'
+                      }
+                      
+                      isSuccess = status === "success" || status === "started" || status === "completed" || status === "info"
+                      
+                      return (
+                        <TableRow key={log._id.toString()}>
+                          <TableCell className="font-medium">{activity}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              {isSuccess ? (
+                                <CheckCircle className="h-4 w-4 text-green-600" />
+                              ) : (
+                                <XCircle className="h-4 w-4 text-red-600" />
+                              )}
+                              <span className={`px-2 py-1 rounded-full text-xs font-medium ${getSuccessRateBadgeColor(log.message, status)}`}>
+                                {status}
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="max-w-md">
+                            <div className={`truncate ${getSuccessRateColor(log.message)}`} title={log.message}>
+                              {log.message}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {formatToIST(log.timestamp)}
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => deleteActivityLog(log._id.toString())}
+                              className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-900/20"
+                              title="Delete this activity log"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
 
