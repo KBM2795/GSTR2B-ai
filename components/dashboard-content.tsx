@@ -16,6 +16,21 @@ import { checkProcessStatus, resumeProcessMonitoring } from '@/lib/process-statu
 import { setGlobalProcessRunning } from '@/components/dashboard-layout'
 import { useToast } from '@/components/ui/toast'
 
+// Suppress browser extension errors that don't affect app functionality
+if (typeof window !== 'undefined') {
+  const originalError = console.error
+  console.error = (...args) => {
+    const message = args[0]?.toString() || ''
+    // Ignore browser extension errors
+    if (message.includes('listener indicated an asynchronous response') ||
+        message.includes('message channel closed') ||
+        message.includes('Extension context invalidated')) {
+      return
+    }
+    originalError.apply(console, args)
+  }
+}
+
 interface DashboardContentProps {
   config: { excelPath: string; storagePath: string; webhookUrl: string }
 }
@@ -185,9 +200,35 @@ export function DashboardContent({ config }: DashboardContentProps) {
     
     // Debug: Log the complete result structure
     console.log('=== PROCESS COMPLETION DEBUG ===')
-    
+    console.log('Result object:', result)
     console.log('Result has files:', !!result.files)
     console.log('Files array length:', result.files?.length || 0)
+    console.log('Captcha error occurred:', result.captchaError)
+    console.log('Result success:', result.success)
+    
+    // Check if this was a captcha error scenario
+    if (result.captchaError || (result.files && result.files.length === 0 && result.errors && result.errors.length > 0)) {
+      console.log('❌ Process completed but no files due to errors (likely captcha issues)')
+      
+      setProcessingResult({
+        success: false,
+        message: result.captchaError 
+          ? `Processing failed: ${result.message || 'Captcha recharge exhausted'}`
+          : `Processing failed: ${result.errors?.[0] || result.message || 'All automation requests failed'}`
+      })
+      
+      // Show error toast
+      toast({
+        type: 'error',
+        title: 'Processing Failed',
+        description: result.captchaError 
+          ? 'Captcha recharge has been exhausted. Please recharge and try again.'
+          : 'All automation requests failed. Please check your configuration and try again.',
+        duration: 10000
+      })
+      
+      return
+    }
     
     if (result.files && result.files.length > 0) {
       console.log('Files structure preview:')
@@ -242,12 +283,23 @@ export function DashboardContent({ config }: DashboardContentProps) {
         })
       }
     } else {
+      // Handle case where process completed but no files were generated
       setProcessingResult({
-        success: result.success,
+        success: result.success && !result.captchaError,
         message: result.message || 'GSTR-2B batch processing completed',
         filePath: result.summary?.totalRows ? `Processed ${result.summary.totalRows} rows` : undefined,
         durationMs: result.durationMs
       })
+      
+      // Show appropriate toast based on whether it was truly successful
+      if (result.success && !result.captchaError) {
+        toast({
+          type: 'success',
+          title: 'Processing Completed',
+          description: 'GSTR-2B processing finished, but no files were generated.',
+          duration: 5000
+        })
+      }
     }
   }
 
