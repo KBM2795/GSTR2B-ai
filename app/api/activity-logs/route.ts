@@ -72,67 +72,27 @@ export async function DELETE(request: NextRequest) {
 
     if (all === 'true') {
       // Clear all activity logs for the date
-      console.log(`Attempting to delete all activity logs for userId: ${userId}, date: ${date}`)
       const logs = await DatabaseLogger.getActivityLogsByDate(userId, date)
-      console.log(`Found ${logs?.length || 0} logs to delete`)
+      const logIds = logs.map((log: any) => log._id.toString())
       
-      if (logs && logs.length > 0) {
-        // Convert ObjectIds to strings properly
-        const logIds = logs.map((log: any) => {
-          const id = log._id?.toString() || log._id
-          console.log(`Log ID: ${id} (type: ${typeof id})`)
-          return id
-        })
-        
-        console.log(`Deleting log IDs: ${logIds.join(', ')}`)
-        const deleteResult = await DatabaseLogger.deleteLogsByIds(logIds)
-        console.log(`Delete result:`, deleteResult)
-        
-        return NextResponse.json({ 
-          success: true, 
-          message: `All activity logs cleared for ${date} (${deleteResult.deletedCount}/${logIds.length} logs deleted)`,
-          deletedCount: deleteResult.deletedCount,
-          totalFound: logIds.length,
-          userId 
-        })
-      } else {
-        return NextResponse.json({ 
-          success: true, 
-          message: `No activity logs found for ${date}`,
-          deletedCount: 0,
-          userId 
-        })
+      if (logIds.length > 0) {
+        await DatabaseLogger.deleteLogsByIds(logIds)
       }
+      
+      return NextResponse.json({ 
+        success: true, 
+        message: `All activity logs cleared for ${date} (${logIds.length} logs deleted)`,
+        userId 
+      })
     } else if (ids) {
       // Clear specific log entries
-      console.log(`Attempting to delete specific log IDs: ${ids}`)
       const idsToDelete = ids.split(',').map(id => id.trim())
-      
-      // Validate that the IDs are valid MongoDB ObjectIds
-      const validIds = idsToDelete.filter(id => {
-        try {
-          new Types.ObjectId(id)
-          return true
-        } catch (e) {
-          console.warn(`Invalid ObjectId: ${id}`)
-          return false
-        }
-      })
-      
-      if (validIds.length === 0) {
-        return NextResponse.json({ error: 'No valid log IDs provided' }, { status: 400 })
-      }
-      
-      console.log(`Valid IDs to delete: ${validIds.join(', ')}`)
-      const result = await DatabaseLogger.deleteLogsByIds(validIds)
-      console.log(`Delete result:`, result)
+      const result = await DatabaseLogger.deleteLogsByIds(idsToDelete)
       
       return NextResponse.json({ 
         success: true, 
         message: `Deleted ${result.deletedCount} activity log(s)`,
         deletedCount: result.deletedCount,
-        requestedCount: idsToDelete.length,
-        validCount: validIds.length,
         userId 
       })
     }

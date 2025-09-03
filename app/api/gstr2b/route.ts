@@ -66,100 +66,20 @@ export async function POST(req: NextRequest) {
       quarter,
       month,
       finYear,
+      storagePath: config.storagePath,
+      client_folder: clientFolder,
       headless,
       returnFile: true,
       cleanupDownloads: true
     }
 
-    // Enhanced fetch with proper timeout handling and retry logic
-    const fetchWithTimeout = async (url: string, options: any, timeoutMs: number = 300000) => {
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-      
-      try {
-        const response = await fetch(url, {
-          ...options,
-          signal: controller.signal,
-          headers: {
-            ...options.headers,
-            'Connection': 'keep-alive',
-            'Keep-Alive': 'timeout=300'
-          }
-        })
-        clearTimeout(timeoutId)
-        return response
-      } catch (error: unknown) {
-        clearTimeout(timeoutId)
-        if (error instanceof Error) {
-          if (error.name === 'AbortError') {
-            throw new Error('Request timeout - external service took too long to respond')
-          }
-          throw error
-        }
-        throw new Error('Unknown error occurred during fetch')
-      }
-    }
+    const externalResponse = await fetch(externalApiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
 
-    let externalResponse: Response | undefined
-    let retryCount = 0
-    const maxRetries = 2
-
-    while (retryCount <= maxRetries) {
-      try {
-        console.log(`Attempting GSTR2B API call (attempt ${retryCount + 1}/${maxRetries + 1})`)
-        
-        externalResponse = await fetchWithTimeout(externalApiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        }, 300000) // 5 minute timeout
-
-        break // Success, exit retry loop
-        
-      } catch (error: unknown) {
-        retryCount++
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-        console.error(`GSTR2B API attempt ${retryCount} failed:`, errorMessage)
-        
-        if (retryCount > maxRetries) {
-          return NextResponse.json({
-            error: 'External GSTR2B service is currently unavailable. Please try again later.',
-            details: errorMessage.includes('timeout') ? 'Service timeout' : 'Connection failed',
-            retryAfter: '5 minutes'
-          }, { status: 503 })
-        }
-        
-        // Wait before retry (exponential backoff)
-        await new Promise(resolve => setTimeout(resolve, 2000 * retryCount))
-      }
-    }
-
-    // Check if we have a valid response
-    if (!externalResponse) {
-      return NextResponse.json({
-        error: 'Failed to get response from GSTR2B service after all retry attempts',
-        details: 'All retry attempts exhausted'
-      }, { status: 503 })
-    }
-
-    // Enhanced response handling
-    let result
-    try {
-      if (!externalResponse.ok) {
-        throw new Error(`HTTP ${externalResponse.status}: ${externalResponse.statusText}`)
-      }
-      
-      result = await externalResponse.json()
-    } catch (error: unknown) {
-      console.error('Failed to parse external API response:', error)
-      const errorMessage = error instanceof Error ? error.message : 'Parse error'
-      return NextResponse.json({
-        error: 'Invalid response from GSTR2B service',
-        details: errorMessage
-      }, { status: 502 })
-    }
-
-    // Handle specific HTTP status codes
+    const result = await externalResponse.json()
     if (externalResponse.status === 408) {
         return NextResponse.json({
             error: 'Request timed out. Please try again later.',
@@ -167,7 +87,7 @@ export async function POST(req: NextRequest) {
         }, { status: 408 })
     }
 
-    console.log('GSTR2B API Response:', result);
+    console.log(result);
     
 
     if (result.success) {
@@ -189,12 +109,11 @@ export async function POST(req: NextRequest) {
       }, { status: 400 })
     }
 
-  } catch (error: unknown) {
+  } catch (error: any) {
     console.error('Error processing GSTR-2B automation:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred'
     return NextResponse.json({ 
       error: 'Failed to process GSTR-2B automation',
-      details: errorMessage
+      details: error.message
     }, { status: 500 })
   }
 }
@@ -223,12 +142,11 @@ export async function GET(req: NextRequest) {
       ]
     }, { status: 200 })
 
-  } catch (error: unknown) {
+  } catch (error: any) {
     console.error('Error checking GSTR-2B automation status:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred'
     return NextResponse.json({ 
       error: 'Failed to check automation status',
-      details: errorMessage
+      details: error.message
     }, { status: 500 })
   }
 }
