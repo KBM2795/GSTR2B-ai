@@ -573,6 +573,92 @@ export function DashboardContent({ config }: DashboardContentProps) {
     }
   }
 
+  // Handle file saving in frontend using file-storage system
+  const handleFileSaving = async (fileData: any, clientName: string) => {
+    try {
+      console.log('Frontend: Saving file for client:', clientName, {
+        hasBase64: !!fileData.fileBase64,
+        folderStructure: fileData.folderStructure
+      })
+
+      // Create ProcessingResult structure for file-storage system
+      const processingResult = {
+        success: true,
+        message: 'Frontend file saving',
+        files: [{
+          clientName: fileData.clientName,
+          fileNo: fileData.fileNo,
+          fileBase64: fileData.fileBase64,
+          filePath: fileData.filePath,
+          folderStructure: fileData.folderStructure
+        }],
+        summary: {
+          totalRows: 1,
+          processedRows: 1,
+          errorCount: 0,
+          successRate: '100%'
+        }
+      }
+
+      // Use file-storage system to save the file
+      const saveResult = await saveProcessedFilesWithProgress(
+        processingResult,
+        (current, total, fileName) => {
+          console.log(`Saving file: ${current}/${total} - ${fileName}`)
+        }
+      )
+
+      if (saveResult.success) {
+        // Update progress for successful save
+        setStreamProgress(prev => prev ? {
+          ...prev,
+          successfulFiles: prev.successfulFiles + 1,
+          recentActivity: `✅ ${clientName} - File saved, email notifications processing...`
+        } : null)
+        
+        // Show success toast
+        toast({
+          type: 'success',
+          title: 'File Processed',
+          description: `${clientName} saved successfully. Email notifications being sent...`,
+          duration: 4000
+        })
+      } else {
+        // Handle save error
+        console.error('Frontend save failed:', saveResult.errors)
+        
+        setStreamProgress(prev => prev ? {
+          ...prev,
+          errors: prev.errors + 1,
+          recentActivity: `❌ ${clientName} - Save failed: ${saveResult.errors.join(', ')}`
+        } : null)
+        
+        toast({
+          type: 'error',
+          title: 'File Save Error',
+          description: `Failed to save file for ${clientName}: ${saveResult.errors.join(', ')}`,
+          duration: 8000
+        })
+      }
+    } catch (error) {
+      console.error('Frontend file saving error:', error)
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+      
+      setStreamProgress(prev => prev ? {
+        ...prev,
+        errors: prev.errors + 1,
+        recentActivity: `❌ ${clientName} - Save error: ${errorMessage}`
+      } : null)
+      
+      toast({
+        type: 'error',
+        title: 'File Save Error',
+        description: `Failed to save file for ${clientName}: ${errorMessage}`,
+        duration: 8000
+      })
+    }
+  }
+
   // Handle individual stream events
   const handleStreamEvent = (eventData: any) => {
     console.log('Stream event:', eventData)
@@ -600,21 +686,35 @@ export function DashboardContent({ config }: DashboardContentProps) {
         break
 
       case 'row-success':
-        setStreamProgress(prev => prev ? {
-          ...prev,
-          currentRow: eventData.currentRow,
-          processedRows: eventData.processedRows,
-          successfulFiles: prev.successfulFiles + 1,
-          recentActivity: `✅ ${eventData.clientName} - File saved successfully`
-        } : null)
-        
-        // Show success toast for individual file
-        toast({
-          type: 'success',
-          title: 'File Saved',
-          description: `${eventData.clientName} processed and saved successfully`,
-          duration: 3000
-        })
+        // Handle file saving in frontend when we receive file data from backend
+        if (eventData.fileData) {
+          handleFileSaving(eventData.fileData, eventData.clientName)
+          
+          // Update progress to show file processing and email notification
+          setStreamProgress(prev => prev ? {
+            ...prev,
+            currentRow: eventData.currentRow,
+            processedRows: eventData.processedRows,
+            recentActivity: `✅ ${eventData.clientName} - File saved, sending email notifications...`
+          } : null)
+        } else {
+          // Update progress for successful processing
+          setStreamProgress(prev => prev ? {
+            ...prev,
+            currentRow: eventData.currentRow,
+            processedRows: eventData.processedRows,
+            successfulFiles: prev.successfulFiles + 1,
+            recentActivity: `✅ ${eventData.clientName} - File saved and emails sent successfully`
+          } : null)
+          
+          // Show success toast for individual file with email info
+          toast({
+            type: 'success',
+            title: 'File Processed',
+            description: `${eventData.clientName} processed, saved, and email notifications sent`,
+            duration: 4000
+          })
+        }
         break
 
       case 'row-error':
@@ -625,6 +725,38 @@ export function DashboardContent({ config }: DashboardContentProps) {
           errors: prev.errors + 1,
           recentActivity: `❌ ${eventData.clientName} - ${eventData.error}`
         } : null)
+        
+        // Show specific toast based on error type
+        if (eventData.status === 'save-error') {
+          const details = eventData.details ? ` Details: ${eventData.details.join(', ')}` : ''
+          toast({
+            type: 'error',
+            title: 'File Save Error',
+            description: `Failed to save file for ${eventData.clientName}: File processing succeeded but saving failed.${details}`,
+            duration: 10000
+          })
+        } else if (eventData.status === 'automation-error') {
+          toast({
+            type: 'error',
+            title: 'Automation Error',
+            description: `GSTR-2B automation failed for ${eventData.clientName}`,
+            duration: 6000
+          })
+        } else if (eventData.status === 'network-error') {
+          toast({
+            type: 'error',
+            title: 'Network Error',
+            description: `Network/timeout error for ${eventData.clientName}`,
+            duration: 6000
+          })
+        } else if (eventData.status === 'error') {
+          toast({
+            type: 'error',
+            title: 'Validation Error',
+            description: `Data validation failed for ${eventData.clientName}`,
+            duration: 6000
+          })
+        }
         break
 
       case 'captcha-error':
