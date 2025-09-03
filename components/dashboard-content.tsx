@@ -68,43 +68,185 @@ export function DashboardContent({ config }: DashboardContentProps) {
   } | null>(null)
   const [isRecoveringProcess, setIsRecoveringProcess] = useState(false)
 
+  // New states for real-time streaming progress
+  const [streamProgress, setStreamProgress] = useState<{
+    currentRow: number
+    totalRows: number
+    processedRows: number
+    recentActivity: string
+    successfulFiles: number
+    errors: number
+  } | null>(null)
+  const [streamStatus, setStreamStatus] = useState<'idle' | 'connecting' | 'streaming' | 'completed' | 'error'>('idle')
+  const [eventSource, setEventSource] = useState<EventSource | null>(null)
+
   // Helper function to update both local and global processing state
   const updateProcessingState = (processing: boolean) => {
     setIsProcessing(processing)
     setGlobalProcessRunning(processing)
   }
 
-  // Initialize global state on mount and check process status
+  // Initialize global state on mount and check for active streaming process
   useEffect(() => {
     // Set initial global state based on local state
     setGlobalProcessRunning(isProcessing)
 
-    // Also check server-side process status on mount
-    const checkServerProcessStatus = async () => {
+    // Check for active streaming process on page load/refresh
+    const checkActiveStreamingProcess = async () => {
       try {
-        const response = await fetch('/api/process-gstr2b/status')
+        console.log('Checking for active streaming process...')
+        const response = await fetch('/api/process-gstr2b/stream', {
+          method: 'GET'
+        })
+        
         if (response.ok) {
-          const status = await response.json()
-          if (status.isRunning && !isProcessing) {
-            console.log('Server reports process is running, updating local state')
-            updateProcessingState(true)
+          const data = await response.json()
+          console.log('Active process check result:', data)
+          
+          if (data.isActive && data.process) {
+            console.log('Found active streaming process, reconnecting...')
             
-            // Show toast notification
+            // Update states to reflect active process
+            updateProcessingState(true)
+            setStreamStatus('streaming')
+            setStreamProgress({
+              currentRow: data.process.currentRow,
+              totalRows: data.process.totalRows,
+              processedRows: data.process.processedRows,
+              recentActivity: `Resumed: Processing ${data.process.clientName}`,
+              successfulFiles: data.process.processedRows,
+              errors: 0
+            })
+            
+            // Show reconnection toast
             toast({
               type: 'info',
-              title: 'Process Detected',
-              description: 'A GSTR-2B process is currently running.',
+              title: 'Process Reconnected',
+              description: `Reconnected to active GSTR-2B process. Currently at row ${data.process.currentRow} of ${data.process.totalRows}.`,
               duration: 5000
             })
+            
+            // Reconnect to the stream
+            connectToStream(true) // true indicates this is a reconnection
           }
         }
       } catch (error) {
-        console.error('Failed to check server process status:', error)
+        console.error('Failed to check active streaming process:', error)
       }
     }
 
-    checkServerProcessStatus()
-  }, [isProcessing])
+    checkActiveStreamingProcess()
+  }, []) // Remove isProcessing dependency to run only on mount
+
+  // Function to connect to stream (for initial connection and reconnection)
+  const connectToStream = async (isReconnection = false) => {
+    if (!isReconnection) {
+      // This is a new connection, so we need the form data
+      if (!financialYear || !returnPeriod || !selectedFile) {
+        return false
+      }
+      
+      setStreamStatus('connecting')
+      setStreamProgress({
+        currentRow: 0,
+        totalRows: 0,
+        processedRows: 0,
+        recentActivity: 'Connecting to processing stream...',
+        successfulFiles: 0,
+        errors: 0
+      })
+    } else {
+      // This is a reconnection, just update status
+      setStreamStatus('streaming')
+    }
+
+    try {
+      let response
+      
+      if (!isReconnection) {
+        // Read file data for new connection
+        const data = await excelManager.readExcelFile(selectedFile!)
+        const totalRows = Array.isArray(data) ? data.length - 1 : 0
+        
+        if (totalRows === 0) {
+          setProcessingResult({ success: false, message: 'No data rows found in Excel file.' })
+          return false
+        }
+        
+        setPreviewData(Array.isArray(data) ? data.slice(0, 10) : [])
+        
+        // Start new streaming process
+        response = await fetch('/api/process-gstr2b/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            financialYear,
+            returnPeriod,
+            clientFolder,
+            selectedFile,
+            fileData: data
+          })
+        })
+      } else {
+        // For reconnection, we would create a "reconnect" stream endpoint
+        // For now, just simulate the stream connection since the process continues server-side
+        console.log('Reconnection mode - active process continues server-side')
+        return true
+      }
+
+      if (!response || !response.ok) {
+        throw new Error(`HTTP ${response?.status}: ${response?.statusText}`)
+      }
+
+      if (!response.body) {
+        throw new Error('No response body for streaming')
+      }
+
+      setStreamStatus('streaming')
+      
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          
+          if (done) {
+            console.log('Stream completed')
+            break
+          }
+
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              try {
+                const eventData = JSON.parse(line.slice(6))
+                handleStreamEvent(eventData)
+              } catch (e) {
+                console.warn('Failed to parse stream event:', line)
+              }
+            }
+          }
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      
+      return true
+    } catch (error) {
+      console.error('Error connecting to stream:', error)
+      setStreamStatus('error')
+      setProcessingResult({
+        success: false,
+        message: error instanceof Error ? error.message : 'Failed to connect to stream'
+      })
+      return false
+    }
+  }
 
   useEffect(() => {
     let mounted = true
@@ -123,6 +265,15 @@ export function DashboardContent({ config }: DashboardContentProps) {
     })()
     return () => { mounted = false }
   }, [])
+
+  // Cleanup effect for EventSource
+  useEffect(() => {
+    return () => {
+      if (eventSource) {
+        eventSource.close()
+      }
+    }
+  }, [eventSource])
 
   // Check for ongoing or completed processes on component mount
   useEffect(() => {
@@ -319,21 +470,42 @@ export function DashboardContent({ config }: DashboardContentProps) {
 
     updateProcessingState(true)
     setProcessingResult(null)
+    setStreamProgress(null)
+    setStreamStatus('connecting')
 
-    // Read file client-side via excelManager and send parsed rows to backend
+    // Read file client-side via excelManager
     setIsLoading(true)
     setPreviewError(null)
 
     try {
       const data = await excelManager.readExcelFile(selectedFile)
-      // show preview (first 10 rows)
+      const totalRows = Array.isArray(data) ? data.length - 1 : 0 // Exclude header row
+      
+      if (totalRows === 0) {
+        setProcessingResult({ success: false, message: 'No data rows found in Excel file.' })
+        updateProcessingState(false)
+        setIsLoading(false)
+        return
+      }
+
+      // Show preview (first 10 rows)
       setPreviewData(Array.isArray(data) ? data.slice(0, 10) : [])
 
-      console.log('=== SENDING TO BACKEND ===')
+      console.log('=== STARTING STREAMING PROCESS ===')
+      console.log(`Total rows to process: ${totalRows}`)
 
+      // Initialize progress state
+      setStreamProgress({
+        currentRow: 0,
+        totalRows,
+        processedRows: 0,
+        recentActivity: 'Connecting to processing stream...',
+        successfulFiles: 0,
+        errors: 0
+      })
 
-      // Send parsed rows to backend
-      const response = await fetch('/api/process-gstr2b', {
+      // Start streaming process
+      const response = await fetch('/api/process-gstr2b/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -341,28 +513,56 @@ export function DashboardContent({ config }: DashboardContentProps) {
           returnPeriod,
           clientFolder,
           selectedFile,
-          fileData: data // send full parsed rows (array of arrays)
+          fileData: data
         })
       })
 
-      console.log('=== BACKEND RESPONSE ===')
-      console.log('Response status:', response.status)
-      console.log('Response ok:', response.ok)
-
-      const result = await response.json()
-     
-      
-      if (response.ok) {
-        await handleProcessCompletion(result)
-      } else {
-        console.error('Backend error:', result.error)
-        setProcessingResult({
-          success: false,
-          message: result.error || 'GSTR-2B batch processing failed'
-        })
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`)
       }
+
+      // Set up EventSource for streaming updates
+      if (!response.body) {
+        throw new Error('No response body for streaming')
+      }
+
+      setStreamStatus('streaming')
+      
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          
+          if (done) {
+            console.log('Stream completed')
+            break
+          }
+
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || '' // Keep the last incomplete line
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              try {
+                const eventData = JSON.parse(line.slice(6))
+                handleStreamEvent(eventData)
+              } catch (e) {
+                console.warn('Failed to parse stream event:', line)
+              }
+            }
+          }
+        }
+      } finally {
+        reader.releaseLock()
+      }
+
     } catch (error) {
-      console.error('Error processing GSTR-2B batch:', error)
+      console.error('Error in streaming process:', error)
+      setStreamStatus('error')
       setProcessingResult({
         success: false,
         message: error instanceof Error ? error.message : 'Network error: Failed to process GSTR-2B batch'
@@ -373,14 +573,138 @@ export function DashboardContent({ config }: DashboardContentProps) {
     }
   }
 
+  // Handle individual stream events
+  const handleStreamEvent = (eventData: any) => {
+    console.log('Stream event:', eventData)
+
+    switch (eventData.type) {
+      case 'connected':
+        setStreamProgress(prev => prev ? { ...prev, recentActivity: 'Connected to stream' } : null)
+        break
+
+      case 'start':
+        setStreamProgress(prev => prev ? { 
+          ...prev, 
+          totalRows: eventData.totalRows,
+          recentActivity: `Starting to process ${eventData.totalRows} rows`
+        } : null)
+        break
+
+      case 'progress':
+        setStreamProgress(prev => prev ? {
+          ...prev,
+          currentRow: eventData.currentRow,
+          processedRows: eventData.processedRows,
+          recentActivity: `Processing ${eventData.clientName}...`
+        } : null)
+        break
+
+      case 'row-success':
+        setStreamProgress(prev => prev ? {
+          ...prev,
+          currentRow: eventData.currentRow,
+          processedRows: eventData.processedRows,
+          successfulFiles: prev.successfulFiles + 1,
+          recentActivity: `✅ ${eventData.clientName} - File saved successfully`
+        } : null)
+        
+        // Show success toast for individual file
+        toast({
+          type: 'success',
+          title: 'File Saved',
+          description: `${eventData.clientName} processed and saved successfully`,
+          duration: 3000
+        })
+        break
+
+      case 'row-error':
+        setStreamProgress(prev => prev ? {
+          ...prev,
+          currentRow: eventData.currentRow,
+          processedRows: eventData.processedRows,
+          errors: prev.errors + 1,
+          recentActivity: `❌ ${eventData.clientName} - ${eventData.error}`
+        } : null)
+        break
+
+      case 'captcha-error':
+        setStreamStatus('error')
+        setProcessingResult({
+          success: false,
+          message: 'Processing stopped: Captcha recharge exhausted. Please recharge and try again.'
+        })
+        
+        toast({
+          type: 'error',
+          title: 'Captcha Error',
+          description: 'Captcha recharge has been exhausted. Please recharge and try again.',
+          duration: 10000
+        })
+        break
+
+      case 'stopped':
+        setStreamStatus('completed')
+        setProcessingResult({
+          success: false,
+          message: eventData.message
+        })
+        break
+
+      case 'completed':
+        setStreamStatus('completed')
+        setProcessingResult({
+          success: !eventData.captchaError,
+          message: eventData.message,
+          filePath: `Processed ${eventData.processedRows}/${eventData.totalRows} rows successfully`
+        })
+        
+        if (eventData.processedRows > 0) {
+          toast({
+            type: 'success',
+            title: 'Processing Completed',
+            description: `${eventData.processedRows} files processed and saved successfully`,
+            duration: 5000
+          })
+        }
+        break
+
+      case 'error':
+        setStreamStatus('error')
+        setProcessingResult({
+          success: false,
+          message: eventData.message
+        })
+        break
+    }
+  }
+
   const handleStopProcess = async () => {
     setIsStopping(true)
     try {
-      await fetch('/api/process-gstr2b/stop', { method: 'POST' })
+      // Close any active event source
+      if (eventSource) {
+        eventSource.close()
+        setEventSource(null)
+      }
+      
+      // Call stop endpoint for streaming
+      await fetch('/api/process-gstr2b/stream/stop', { method: 'POST' })
+      
+      // Update UI state
+      setStreamStatus('completed')
       setProcessingResult({
         success: false,
         message: 'Batch processing stopped by user.'
       })
+      
+      // Show toast notification
+      toast({
+        type: 'warning',
+        title: 'Process Stopped',
+        description: 'Processing has been stopped. All completed files have been saved.',
+        duration: 5000
+      })
+      
     } catch (error) {
       setProcessingResult({
         success: false,
@@ -389,6 +713,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
     } finally {
       setIsStopping(false)
       updateProcessingState(false)
+      setStreamProgress(null)
     }
   }
 
@@ -494,6 +819,42 @@ export function DashboardContent({ config }: DashboardContentProps) {
               onChange={(e) => setClientFolder(e.target.value)}
             />
           </div>
+
+          {/* Real-time Streaming Progress */}
+          {streamProgress && streamStatus === 'streaming' && (
+            <div className="p-4 rounded-lg border bg-blue-50 border-blue-200 text-blue-800">
+              <div className="flex items-center gap-2 mb-3">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span className="font-medium">Processing in Real-time</span>
+              </div>
+              
+              {/* Progress Bar */}
+              <div className="mb-3">
+                <div className="flex justify-between text-sm mb-1">
+                  <span>Progress: {streamProgress.processedRows} of {streamProgress.totalRows} rows</span>
+                  <span>{streamProgress.totalRows > 0 ? Math.round((streamProgress.processedRows / streamProgress.totalRows) * 100) : 0}%</span>
+                </div>
+                <div className="w-full bg-blue-200 rounded-full h-2">
+                  <div 
+                    className="bg-blue-600 h-2 rounded-full transition-all duration-300" 
+                    style={{ 
+                      width: `${streamProgress.totalRows > 0 ? (streamProgress.processedRows / streamProgress.totalRows) * 100 : 0}%` 
+                    }}
+                  ></div>
+                </div>
+              </div>
+
+              {/* Current Status */}
+              <div className="text-sm space-y-1">
+                <p><strong>Current Row:</strong> {streamProgress.currentRow}</p>
+                <p><strong>Recent Activity:</strong> {streamProgress.recentActivity}</p>
+                <div className="flex gap-4 mt-2">
+                  <span className="text-green-700">✅ Success: {streamProgress.successfulFiles}</span>
+                  <span className="text-red-700">❌ Errors: {streamProgress.errors}</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Process Recovery Indicator */}
           {isRecoveringProcess && (

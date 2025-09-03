@@ -7,8 +7,7 @@ const ProcessStatusSchema = new mongoose.Schema({
   },
   processId: {
     type: String,
-    required: true,
-    unique: true
+    required: true
   },
   status: {
     type: String,
