@@ -1,0 +1,16 @@
+{
+  "functions": {
+    "app/api/process-gstr2b/stream/route.ts": {
+      "runtime": "nodejs18.x",
+      "maxDuration": 300
+    },
+    "app/api/**/*.ts": {
+      "runtime": "nodejs18.x"
+    }
+  },
+  "regions": ["iad1"],
+  "env": {
+    "NODE_ENV": "production"
+  },
+  "outputFileTracing": false
+}
