@@ -66,6 +66,8 @@ export async function POST(req: NextRequest) {
       quarter,
       month,
       finYear,
+      storagePath: config.storagePath,
+      client_folder: clientFolder,
       headless,
       returnFile: true,
       cleanupDownloads: true

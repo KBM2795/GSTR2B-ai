@@ -2,29 +2,10 @@ import dbConnect from '../mongodb'
 import Log from './Log'
 import ProcessStatus from './ProcessStatus'
 import SystemFlag from './SystemFlag'
-import { Types } from 'mongoose'
 
 // Utility function to get current time in IST
 function getISTTime() {
-  const now = new Date()
-  // Convert to IST (UTC + 5:30)
-  const istTime = new Date(now.getTime() + (5.5 * 60 * 60 * 1000))
-  return istTime
-}
-
-// Utility function to format IST time with proper formatting
-function getFormattedISTTime() {
-  const istTime = getISTTime()
-  return istTime.toLocaleString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true
-  })
+  return new Date() // Store actual UTC time, let frontend handle IST conversion
 }
 
 // Utility function to format IST date as string
@@ -40,25 +21,16 @@ export class DatabaseLogger {
     try {
       await dbConnect()
       
-      const istTime = getISTTime()
-      const formattedTime = getFormattedISTTime()
-      
       const log = new Log({
         userId,
         type,
         message,
-        data: {
-          ...data,
-          ist_timestamp: formattedTime,
-          ist_time_full: istTime.toISOString(),
-          log_time: formattedTime
-        },
+        data,
         level: type === 'error' ? 'error' : 'info',
-        timestamp: istTime // Store IST time directly
+        timestamp: getISTTime() // Use IST instead of default Date.now
       })
       
       await log.save()
-      console.log(`[${formattedTime}] LOG: ${type.toUpperCase()} - ${message}`)
       return log
     } catch (error) {
       console.error('Failed to save log to database:', error)
@@ -69,8 +41,6 @@ export class DatabaseLogger {
   // Activity logging helper that matches your current format
   static async logActivity(userId: string, activity: string, message: string, additionalData?: any) {
     const istDateString = getISTDateString()
-    const formattedTime = getFormattedISTTime()
-    
     const activityData = {
       activity,
       message,
@@ -81,7 +51,6 @@ export class DatabaseLogger {
       id: additionalData?.id || `${Date.now()}${Math.random().toString(36).substr(2, 9)}`,
       date: istDateString, // Use IST date
       local_date: istDateString, // Use IST date
-      logged_at: formattedTime, // Add formatted timestamp
       ...additionalData
     }
 
@@ -173,21 +142,7 @@ export class DatabaseLogger {
     try {
       await dbConnect()
       
-      // Convert string IDs to ObjectIds for MongoDB
-      const objectIds = logIds.map(id => {
-        try {
-          return new Types.ObjectId(id)
-        } catch (e) {
-          console.warn(`Invalid ObjectId: ${id}`)
-          return null
-        }
-      }).filter(id => id !== null)
-      
-      console.log(`Attempting to delete ${objectIds.length} logs from database`)
-      const result = await Log.deleteMany({ _id: { $in: objectIds } })
-      console.log(`Database delete result:`, result)
-      
-      return result
+      return await Log.deleteMany({ _id: { $in: logIds } })
     } catch (error) {
       console.error('Failed to delete logs:', error)
       throw error
