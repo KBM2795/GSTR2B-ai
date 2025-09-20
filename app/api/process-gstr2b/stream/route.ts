@@ -34,7 +34,37 @@ function getMonthName(month: string) {
   return months[parseInt(month) - 1] || "January"
 }
 
-// Helper function to send webhook notification removed
+// Helper function to send webhook notification
+async function sendWebhookNotification(webhookUrl: string, data: any) {
+  if (!webhookUrl || webhookUrl.trim() === '') return
+
+  try {
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        timestamp: new Date().toISOString(),
+        ...data
+      }),
+      signal: AbortSignal.timeout(10000) // 10 second timeout
+    })
+
+    console.log(`Webhook sent to ${webhookUrl}, status: ${response.status}`)
+    return {
+      success: response.ok,
+      status: response.status,
+      statusText: response.statusText
+    }
+  } catch (error) {
+    console.error(`Failed to send webhook to ${webhookUrl}:`, error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error'
+    }
+  }
+}
 
 // GET endpoint to check for active process (for handling refresh)
 export async function GET(request: NextRequest) {
@@ -168,7 +198,20 @@ export async function POST(request: NextRequest) {
               process_start_time: processStartTime.toISOString()
             })
 
-
+          // Send HTTP webhook for process start
+          if (config.webhookUrl) {
+            await sendWebhookNotification(config.webhookUrl, {
+              event: 'gstr2b_process_started',
+              data: {
+                user_id: userId,
+                total_rows: totalRows,
+                financial_year: financialYear,
+                return_period: returnPeriod,
+                processing_type: 'streaming',
+                process_start_time: processStartTime.toISOString()
+              }
+            })
+          }
           
           // Send initial progress
           const startMessage = `data: ${JSON.stringify({
@@ -389,7 +432,24 @@ export async function POST(request: NextRequest) {
                     }
                   })
 
-
+                // Send HTTP webhook for successful file processing
+                if (config.webhookUrl) {
+                  await sendWebhookNotification(config.webhookUrl, {
+                    event: 'gstr2b_file_success',
+                    data: {
+                      user_id: userId,
+                      client_name: processedFileData.clientName,
+                      row_number: i,
+                      total_rows: totalRows,
+                      processed_rows: processedRows,
+                      processing_duration_ms: processingDuration,
+                      folder_structure: processedFileData.folderStructure.fullPath,
+                      financial_year: financialYear,
+                      return_period: returnPeriod,
+                      gstin: rowUsername
+                    }
+                  })
+                }
 
                 // Send to external email webhook with detailed payload (like batch processing)
                 const emailWebhookPayload = {
@@ -534,7 +594,22 @@ export async function POST(request: NextRequest) {
                 
                 console.log(`[${new Date().toLocaleTimeString('en-IN')}] Row ${i} completed successfully in ${processingDuration}ms - ${processedFileData.clientName}`)
                 
-
+                // Send periodic progress webhook (every 10 successful files)
+                if (config.webhookUrl && processedRows % 10 === 0) {
+                  await sendWebhookNotification(config.webhookUrl, {
+                    event: 'gstr2b_progress_update',
+                    data: {
+                      user_id: userId,
+                      current_row: i,
+                      total_rows: totalRows,
+                      processed_rows: processedRows,
+                      progress_percentage: Math.round((processedRows/totalRows)*100),
+                      financial_year: financialYear,
+                      return_period: returnPeriod,
+                      latest_client: processedFileData.clientName
+                    }
+                  })
+                }
                 
                 // Send success message with file data for frontend to save
                 const successMessage = `data: ${JSON.stringify({
@@ -580,7 +655,22 @@ export async function POST(request: NextRequest) {
                       stop_reason: 'captcha_recharge_exhausted'
                     })
 
-
+                  // Send HTTP webhook for captcha error
+                  if (config.webhookUrl) {
+                    await sendWebhookNotification(config.webhookUrl, {
+                      event: 'gstr2b_captcha_error',
+                      data: {
+                        user_id: userId,
+                        client_name: rowObject['Client Name'] || `Row ${i}`,
+                        row_number: i,
+                        total_rows: totalRows,
+                        processed_rows: processedRows,
+                        error_details: errorMsg,
+                        financial_year: financialYear,
+                        return_period: returnPeriod
+                      }
+                    })
+                  }
                   
                   const captchaMessage = `data: ${JSON.stringify({
                     type: 'captcha-error',
@@ -707,7 +797,29 @@ export async function POST(request: NextRequest) {
               return_period: returnPeriod
             })
 
-
+          // Send HTTP webhook for process completion
+          if (config.webhookUrl) {
+            await sendWebhookNotification(config.webhookUrl, {
+              event: captchaErrorOccurred ? 'gstr2b_process_error' : 'gstr2b_process_completed',
+              data: {
+                user_id: userId,
+                total_rows: totalRows,
+                processed_rows: processedRows,
+                successful_files: successfulFiles.length,
+                error_count: errors.length,
+                success_rate: `${Math.round((processedRows/totalRows)*100)}%`,
+                completion_reason: captchaErrorOccurred ? 'captcha_error' : 'normal',
+                total_processing_time_ms: totalProcessingTime,
+                total_processing_time_readable: `${Math.floor(totalProcessingTime/60000)}m ${Math.floor((totalProcessingTime%60000)/1000)}s`,
+                financial_year: financialYear,
+                return_period: returnPeriod,
+                processed_files: successfulFiles.map(f => ({
+                  client_name: f.clientName,
+                  folder_path: f.folderStructure.fullPath
+                }))
+              }
+            })
+          }
 
           // Send completion message
           const completionMessage = `data: ${JSON.stringify({
