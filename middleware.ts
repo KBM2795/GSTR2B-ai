@@ -6,9 +6,12 @@ export function middleware(request: NextRequest) {
   const token = request.cookies.get('auth-token')?.value
   
   
-  // Protected routes (excluding root for landing page)
-  const protectedPaths = ['/dashboard', '/settings', '/logs', '/setup']
+  // Protected routes (including root)
+  const protectedPaths = ['/', '/dashboard', '/settings', '/logs', '/setup']
   const isProtectedPath = protectedPaths.some(path => {
+    if (path === '/') {
+      return request.nextUrl.pathname === '/'
+    }
     return request.nextUrl.pathname.startsWith(path)
   })
   
@@ -40,5 +43,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/settings/:path*', '/logs/:path*', '/setup/:path*', '/login'],
+  matcher: ['/', '/dashboard/:path*', '/settings/:path*', '/logs/:path*', '/setup/:path*', '/login'],
 }
