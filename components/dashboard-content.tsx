@@ -240,7 +240,10 @@ export function DashboardContent({ config }: DashboardContentProps) {
             if (line.startsWith('data: ')) {
               try {
                 const eventData = JSON.parse(line.slice(6))
-                handleStreamEvent(eventData)
+                // Handle async stream event
+                handleStreamEvent(eventData).catch(error => {
+                  console.error('Error in handleStreamEvent:', error)
+                })
               } catch (e) {
                 console.warn('Failed to parse stream event:', line)
               }
@@ -403,8 +406,8 @@ export function DashboardContent({ config }: DashboardContentProps) {
       console.log('Available result properties:', Object.keys(result))
     }
     
-    // Save processed files to storage
-    if (result.files && result.files.length > 0) {
+    // Save processed files to storage (only if not already saved during streaming)
+    if (result.files && result.files.length > 0 && streamStatus !== 'streaming') {
       console.log(`Saving ${result.files.length} files to storage...`)
       setFileSaveProgress({ current: 0, total: result.files.length, fileName: 'Starting...' })
       
@@ -448,6 +451,14 @@ export function DashboardContent({ config }: DashboardContentProps) {
           duration: 10000
         })
       }
+    } else if (streamStatus === 'streaming') {
+      // Files were already saved individually during streaming
+      setProcessingResult({
+        success: result.success && !result.captchaError,
+        message: result.message || 'GSTR-2B streaming processing completed. Files were saved individually.',
+        filePath: result.summary?.totalRows ? `Processed ${result.summary.totalRows} rows` : undefined,
+        durationMs: result.durationMs
+      })
     } else {
       // Handle case where process completed but no files were generated
       setProcessingResult({
@@ -518,7 +529,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
   }
 
   // Handle individual stream events
-  const handleStreamEvent = (eventData: any) => {
+  const handleStreamEvent = async (eventData: any) => {
     console.log('Stream event:', eventData)
 
     switch (eventData.type) {
@@ -549,16 +560,83 @@ export function DashboardContent({ config }: DashboardContentProps) {
           currentRow: eventData.currentRow,
           processedRows: eventData.processedRows,
           successfulFiles: prev.successfulFiles + 1,
-          recentActivity: `✅ ${eventData.clientName} - File saved successfully`
+          recentActivity: `✅ ${eventData.clientName} - Processing file...`
         } : null)
         
-        // Show success toast for individual file
-        toast({
-          type: 'success',
-          title: 'File Saved',
-          description: `${eventData.clientName} processed and saved successfully`,
-          duration: 3000
-        })
+        // Save file immediately using file-storage system
+        if (eventData.fileData) {
+          try {
+            console.log(`Saving file for ${eventData.clientName}...`)
+            const saveResult = await saveProcessedFilesWithProgress(
+              {
+                success: true,
+                message: 'File processed successfully',
+                files: [eventData.fileData]
+              },
+              (current, total, fileName) => {
+                setStreamProgress(prev => prev ? {
+                  ...prev,
+                  recentActivity: `💾 Saving ${fileName}...`
+                } : null)
+              }
+            )
+            
+            if (saveResult.success) {
+              setStreamProgress(prev => prev ? {
+                ...prev,
+                recentActivity: `✅ ${eventData.clientName} - File saved successfully`
+              } : null)
+              
+              // Show success toast for individual file
+              toast({
+                type: 'success',
+                title: 'File Saved',
+                description: `${eventData.clientName} processed and saved successfully`,
+                duration: 3000
+              })
+            } else {
+              console.error('Failed to save file:', saveResult.errors)
+              setStreamProgress(prev => prev ? {
+                ...prev,
+                recentActivity: `❌ ${eventData.clientName} - Save failed: ${saveResult.errors[0] || 'Unknown error'}`
+              } : null)
+              
+              toast({
+                type: 'error',
+                title: 'File Save Failed',
+                description: `Failed to save ${eventData.clientName}: ${saveResult.errors[0] || 'Unknown error'}`,
+                duration: 5000
+              })
+            }
+          } catch (error) {
+            console.error('Error saving file:', error)
+            const errorMsg = error instanceof Error ? error.message : 'Unknown error'
+            setStreamProgress(prev => prev ? {
+              ...prev,
+              recentActivity: `❌ ${eventData.clientName} - Save error: ${errorMsg}`
+            } : null)
+            
+            toast({
+              type: 'error',
+              title: 'File Save Error',
+              description: `Error saving ${eventData.clientName}: ${errorMsg}`,
+              duration: 5000
+            })
+          }
+        } else {
+          // Fallback for when fileData is not provided
+          setStreamProgress(prev => prev ? {
+            ...prev,
+            recentActivity: `✅ ${eventData.clientName} - File processed (no data to save)`
+          } : null)
+          
+          toast({
+            type: 'warning',
+            title: 'File Processed',
+            description: `${eventData.clientName} processed but no file data received`,
+            duration: 3000
+          })
+        }
         break
 
       case 'row-error':
