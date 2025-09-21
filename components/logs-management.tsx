@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import axios from 'axios'
 import { Button } from './ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card'
 import { Input } from './ui/input'
@@ -95,16 +96,15 @@ export function LogsManagement() {
       
       // Use current date for API test
       const testDate = new Date().toISOString().split('T')[0]
-      const response = await fetch(`/api/webhook-logs?date=${testDate}`)
+      const response = await axios.get(`/api/webhook-logs?date=${testDate}`)
       console.log('API test response status:', response.status)
-      console.log('API test response headers:', Object.fromEntries(response.headers.entries()))
+      console.log('API test response headers:', response.headers)
       
-      if (response.ok) {
-        const data = await response.json()
+      if (response.status === 200) {
+        const data = response.data
         console.log('API test response data:', data)
       } else {
-        const text = await response.text()
-        console.log('API test error response:', text)
+        console.log('API test error response:', response.data)
       }
     } catch (error) {
       console.error('API test failed:', error)
@@ -129,22 +129,14 @@ export function LogsManagement() {
       const apiUrl = `/api/webhook-logs?date=${selectedDate}`
       console.log('API request URL:', apiUrl)
       
-      const response = await fetch(apiUrl)
+      const response = await axios.get(apiUrl)
       
-      // Check if response is ok
-      if (!response.ok) {
+      // Check if response is successful
+      if (response.status !== 200) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`)
       }
       
-      // Check if response is JSON
-      const contentType = response.headers.get('content-type')
-      if (!contentType || !contentType.includes('application/json')) {
-        const text = await response.text()
-        console.error('Non-JSON response:', text)
-        throw new Error('Server returned non-JSON response (API endpoint may not exist)')
-      }
-      
-      const data = await response.json()
+      const data = response.data
       console.log('API response:', data)
       console.log('Sample log structure:', data.logs?.[0])
       
@@ -190,20 +182,13 @@ export function LogsManagement() {
     setMessage('')
 
     try {
-      const response = await fetch(`/api/webhook-logs?date=${selectedDate}&all=true`, {
-        method: 'DELETE'
-      })
+      const response = await axios.delete(`/api/webhook-logs?date=${selectedDate}&all=true`)
       
-      if (!response.ok) {
+      if (response.status !== 200) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`)
       }
       
-      const contentType = response.headers.get('content-type')
-      if (!contentType || !contentType.includes('application/json')) {
-        throw new Error('Server returned non-JSON response')
-      }
-      
-      const data = await response.json()
+      const data = response.data
       
       if (data.success) {
         setMessage(`All logs cleared for ${selectedDate}`)
@@ -239,20 +224,13 @@ export function LogsManagement() {
 
     try {
       const logIds = Array.from(selectedLogs).join(',')
-      const response = await fetch(`/api/webhook-logs?date=${selectedDate}&ids=${logIds}`, {
-        method: 'DELETE'
-      })
+      const response = await axios.delete(`/api/webhook-logs?date=${selectedDate}&ids=${logIds}`)
       
-      if (!response.ok) {
+      if (response.status !== 200) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`)
       }
       
-      const contentType = response.headers.get('content-type')
-      if (!contentType || !contentType.includes('application/json')) {
-        throw new Error('Server returned non-JSON response')
-      }
-      
-      const data = await response.json()
+      const data = response.data
       
       if (data.success) {
         setMessage(`Deleted ${selectedLogs.size} log(s)`)

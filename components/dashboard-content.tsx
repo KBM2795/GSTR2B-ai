@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import axios from "axios"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -95,12 +96,10 @@ export function DashboardContent({ config }: DashboardContentProps) {
     const checkActiveStreamingProcess = async () => {
       try {
         console.log('Checking for active streaming process...')
-        const response = await fetch('/api/process-gstr2b/stream', {
-          method: 'GET'
-        })
+        const response = await axios.get('/api/process-gstr2b/stream')
         
-        if (response.ok) {
-          const data = await response.json()
+        if (response.status === 200) {
+          const data = response.data
           console.log('Active process check result:', data)
           
           if (data.isActive && data.process) {
@@ -176,16 +175,14 @@ export function DashboardContent({ config }: DashboardContentProps) {
         setPreviewData(Array.isArray(data) ? data.slice(0, 10) : [])
         
         // Start new streaming process
-        response = await fetch('/api/process-gstr2b/stream', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            financialYear,
-            returnPeriod,
-            clientFolder,
-            selectedFile,
-            fileData: data
-          })
+        response = await axios.post('/api/process-gstr2b/stream', {
+          financialYear,
+          returnPeriod,
+          clientFolder,
+          selectedFile,
+          fileData: data
+        }, {
+          responseType: 'stream'
         })
       } else {
         // For reconnection, we would create a "reconnect" stream endpoint
@@ -194,17 +191,17 @@ export function DashboardContent({ config }: DashboardContentProps) {
         return true
       }
 
-      if (!response || !response.ok) {
+      if (!response || response.status !== 200) {
         throw new Error(`HTTP ${response?.status}: ${response?.statusText}`)
       }
 
-      if (!response.body) {
+      if (!response.data) {
         throw new Error('No response body for streaming')
       }
 
       setStreamStatus('streaming')
       
-      const reader = response.body.getReader()
+      const reader = response.data.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
 
@@ -318,9 +315,9 @@ export function DashboardContent({ config }: DashboardContentProps) {
         } else if (status?.processId) {
           // Check for completed results
           try {
-            const response = await fetch(`/api/process-gstr2b/results/${status.processId}`)
-            if (response.ok) {
-              const results = await response.json()
+            const response = await axios.get(`/api/process-gstr2b/results/${status.processId}`)
+            if (response.status === 200) {
+              const results = response.data
              
               await handleProcessCompletion(results)
             }
@@ -608,7 +605,7 @@ export function DashboardContent({ config }: DashboardContentProps) {
       }
       
       // Call stop endpoint for streaming
-      await fetch('/api/process-gstr2b/stream/stop', { method: 'POST' })
+      await axios.post('/api/process-gstr2b/stream/stop')
       
       // Update UI state
       setStreamStatus('completed')

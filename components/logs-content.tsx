@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import axios from "axios"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
@@ -100,11 +101,9 @@ export function LogsContent() {
       
       // Try to delete via API if available
       try {
-        const response = await fetch(`/api/activity-logs/${logId}`, {
-          method: 'DELETE'
-        })
+        const response = await axios.delete(`/api/activity-logs/${logId}`)
         
-        if (!response.ok) {
+        if (response.status !== 200) {
           console.warn('Failed to delete activity log via API, but removed from local state')
         }
       } catch (error) {
@@ -129,11 +128,9 @@ export function LogsContent() {
       
       // Try to clear via API if available
       try {
-        const response = await fetch(`/api/activity-logs?date=${selectedDate}`, {
-          method: 'DELETE'
-        })
+        const response = await axios.delete(`/api/activity-logs?date=${selectedDate}`)
         
-        if (!response.ok) {
+        if (response.status !== 200) {
           console.warn('Failed to clear activity logs via API, but cleared from local state')
         }
       } catch (error) {
@@ -156,9 +153,9 @@ export function LogsContent() {
   const fetchActivityLogs = async () => {
     setIsLoading(true)
     try {
-      const response = await fetch(`/api/activity-logs?date=${selectedDate}`)
-      if (response.ok) {
-        const data = await response.json()
+      const response = await axios.get(`/api/activity-logs?date=${selectedDate}`)
+      if (response.status === 200) {
+        const data = response.data
         setActivityLogs(data.logs || [])
       } else {
         console.error('Failed to fetch activity logs:', response.statusText)
