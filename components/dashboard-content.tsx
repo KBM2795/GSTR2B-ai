@@ -175,14 +175,16 @@ export function DashboardContent({ config }: DashboardContentProps) {
         setPreviewData(Array.isArray(data) ? data.slice(0, 10) : [])
         
         // Start new streaming process
-        response = await axios.post('/api/process-gstr2b/stream', {
-          financialYear,
-          returnPeriod,
-          clientFolder,
-          selectedFile,
-          fileData: data
-        }, {
-          responseType: 'stream'
+        response = await fetch('/api/process-gstr2b/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            financialYear,
+            returnPeriod,
+            clientFolder,
+            selectedFile,
+            fileData: data
+          })
         })
       } else {
         // For reconnection, we would create a "reconnect" stream endpoint
@@ -191,17 +193,33 @@ export function DashboardContent({ config }: DashboardContentProps) {
         return true
       }
 
-      if (!response || response.status !== 200) {
-        throw new Error(`HTTP ${response?.status}: ${response?.statusText}`)
+      if (!response || !response.ok) {
+        // Try to get error message from response
+        let errorMessage = `HTTP ${response?.status}: ${response?.statusText}`
+        try {
+          const errorText = await response.text()
+          if (errorText) {
+            errorMessage = errorText
+            // Provide helpful message for common errors
+            if (errorText.includes('Configuration not found')) {
+              errorMessage = 'Configuration not found. Please complete the setup process in Settings first.'
+            } else if (errorText.includes('Missing required fields')) {
+              errorMessage = 'Missing required fields. Please ensure all form fields are filled correctly.'
+            }
+          }
+        } catch (e) {
+          // Ignore parsing errors
+        }
+        throw new Error(errorMessage)
       }
 
-      if (!response.data) {
+      if (!response.body) {
         throw new Error('No response body for streaming')
       }
 
       setStreamStatus('streaming')
       
-      const reader = response.data.getReader()
+      const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
 
@@ -462,6 +480,15 @@ export function DashboardContent({ config }: DashboardContentProps) {
 
     if (!selectedFile) {
       setProcessingResult({ success: false, message: 'No Excel file selected. Please pick a file from Excel Manager.' })
+      return
+    }
+
+    // Check if configuration paths are set
+    if (!config.excelPath || !config.storagePath) {
+      setProcessingResult({ 
+        success: false, 
+        message: 'Configuration incomplete. Please complete the setup in Settings first.' 
+      })
       return
     }
 
@@ -831,6 +858,22 @@ export function DashboardContent({ config }: DashboardContentProps) {
                 <p className="mt-1 text-xs">
                   Completed in {(processingResult.durationMs / 1000).toFixed(1)}s
                 </p>
+              )}
+              {/* Show setup link for configuration errors */}
+              {!processingResult.success && (
+                processingResult.message.includes('Configuration') || 
+                processingResult.message.includes('setup')
+              ) && (
+                <div className="mt-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.location.href = '/settings'}
+                    className="text-red-700 border-red-300 hover:bg-red-100"
+                  >
+                    Go to Settings
+                  </Button>
+                </div>
               )}
             </div>
           )}
