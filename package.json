@@ -60,7 +60,7 @@
     "lucide-react": "^0.454.0",
     "mongodb": "^6.19.0",
     "mongoose": "^8.18.0",
-    "next": "15.2.4",
+    "next": "15.2.8",
     "next-themes": "latest",
     "playwright": "^1.51.0",
     "react": "^19",
